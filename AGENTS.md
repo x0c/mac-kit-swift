@@ -1,3 +1,40 @@
+<!-- managed:inherited-agents:start -->
+<!-- source: /Users/geraltgraham/Codes/SharedPlatform/AGENTS.md -->
+# SharedPlatform
+
+跨产品共享平台组件与统一标准入口。所有跨产品基础能力以本目录文档和组件代码为权威，产品仓不得另起一套等价标准。
+
+通用工程规范：[Go 规范](../_standards/go.md) · [Java 规范](../_standards/java.md)
+
+## 迁移执行约束
+
+- 跨产品能力只保留一套权威实现；允许破坏性迁移，不为旧实现保留平行标准或长期兼容层。具体口径见 [共享组件统一标准](docs/UNIFIED_COMPONENT_STANDARDS.md)。
+- 公共组件架构定稿后直接进入代码迁移，文档只同步已经实现或明确约束的事实，不能用持续补设计文档代替实现。
+- 每次下游迁移必须同时删除本地重复实现，完成测试、发布和真实部署验证；不能只接入依赖后保留两套代码路径。
+
+## 文档导航
+
+- [docs/UNIFIED_COMPONENT_STANDARDS.md](docs/UNIFIED_COMPONENT_STANDARDS.md)：新增、评审或迁移任一跨产品公共组件，或排查共享模块 CI / Docker 构建前必读；统一配置、鉴权、健康检查、错误、重试、发布和迁移口径。
+- [docs/GO_EVENTS_ARCHITECTURE.md](docs/GO_EVENTS_ARCHITECTURE.md)：新增、评审或迁移 JotBox 物化事件、Kafka、Avro、Schema Registry 相关代码前必读。
+- [docs/GO_LLMCLIENT_ARCHITECTURE.md](docs/GO_LLMCLIENT_ARCHITECTURE.md)：新增、评审或迁移 Go 服务调用 OpenAI 兼容大模型网关前必读。
+- [docs/GO_SERVICEKIT_ARCHITECTURE.md](docs/GO_SERVICEKIT_ARCHITECTURE.md)：新增、评审或迁移 Go 服务配置、健康检查、优雅退出、后台 worker、PostgreSQL 基础连接前必读。
+- [docs/PUSHCENTER_GO_SDK_ARCHITECTURE.md](docs/PUSHCENTER_GO_SDK_ARCHITECTURE.md)：新增、评审或迁移后端服务调用 PushCenter 前必读。
+- [docs/SWIFT_CLIENTKIT_ARCHITECTURE.md](docs/SWIFT_CLIENTKIT_ARCHITECTURE.md)：新增、评审或迁移 Apple 客户端登录、Supabase 会话、Bearer 请求、网络状态、离线写队列基础设施前必读。
+- [../_standards/workspace-docs/swift-docs/offline-first-sync.md](../_standards/workspace-docs/swift-docs/offline-first-sync.md)：给共享客户端包增补离线队列能力、或评估下游应用是否该接入队列骨架前必读。**关键裁定**：当前骨架只有「顺序重放 + 失败即抛」，接入前必须先补失败分级、退避与终态判定，否则下游接入即能力倒退。
+- [docs/SWIFT_LOCATIONKIT_ARCHITECTURE.md](docs/SWIFT_LOCATIONKIT_ARCHITECTURE.md)：新增、评审或迁移 Apple 客户端位置变化检测、圆形地理围栏、授权阶梯、坐标转换、历史轨迹聚类、柔性日期解析前必读。
+- [docs/SWIFT_MACKIT_ARCHITECTURE.md](docs/SWIFT_MACKIT_ARCHITECTURE.md)：新建、抽取、接入、评审、排查或接手真机验收 macOS 共享基础能力（开机自启、菜单栏生命周期、藏图标后的找回、浮层点外面关、更新检查、发版脚本、新应用模板），或评估某段应用代码该不该迁进公共库前**必读**。不读会把登录网络包和菜单栏生命周期混成一包、做成必须全套接入的基类、把配色圆角抽成跨产品组件库，或把第一批已接源码当成还没做而重做骨架。
+- [go-authkit/AGENTS.md](go-authkit/AGENTS.md)：**统一用户身份鉴权库（唯一权威实现）**；新增/评审/排查任何服务的登录鉴权、JWT 校验、`X-User-Id` 信任前必读。Remote：`ssh://git@10.10.10.2:2222/Max/go-authkit.git`
+- [go-events/](go-events/)：Go 事件链路库；迁移 JotBox 事件生产、Kafka/Avro/Schema Registry 编解码和消费端解析时使用。Remote：`ssh://git@10.10.10.2:2222/Max/go-events.git`
+- [go-llmclient/](go-llmclient/)：Go 大模型网关客户端；迁移各服务 OpenAI 兼容 `/chat/completions` 调用、JSON 模式和重试时使用。
+- [go-servicekit/](go-servicekit/)：Go 服务基础包；迁移环境变量解析、`/healthz`、HTTP server、worker 生命周期、PostgreSQL pool 和重试工具时使用。
+- [push-center-go/](push-center-go/)：PushCenter Go SDK；迁移后端服务推送调用时使用。
+- [client-kit-swift/](client-kit-swift/)：Swift 客户端基础包；迁移 Apple 客户端会话、Bearer 请求、网络状态、离线写队列基础设施时使用。
+- [location-kit-swift/](location-kit-swift/)：Swift 定位采集内核；迁移 Apple 客户端位置变化检测、圆形地理围栏（`GeofenceMonitor`）、授权阶梯、坐标转换、历史轨迹聚类、柔性日期解析时使用。Remote：`ssh://git@10.10.10.2:2222/Max/location-kit-swift.git`
+- [mac-kit-swift/](mac-kit-swift/)：macOS 应用基础包；迁移开机自启、菜单栏生命周期、浮层点外面关、权限检查或新开 Mac 应用脚手架时使用。公开依赖 `https://github.com/x0c/mac-kit-swift`。内网镜像 `ssh://git@10.10.10.2:2222/Max/mac-kit-swift.git`。架构见 [docs/SWIFT_MACKIT_ARCHITECTURE.md](docs/SWIFT_MACKIT_ARCHITECTURE.md)。
+- [backend-template-java/](backend-template-java/)：Spring Boot 后端模板；新建 Java 服务时参考。
+
+<!-- managed:inherited-agents:end -->
+
 # MacKit（macOS 应用基础包）
 
 本仓库是跨 macOS 应用的行为机制包。公开 Remote：`https://github.com/x0c/mac-kit-swift`。下游只依赖 GitHub tag，禁止用本地路径作为发布形态。
@@ -17,4 +54,4 @@
 ## 文档导航
 
 - [README.md](README.md) / [README.zh-CN.md](README.zh-CN.md)：安装与产物表。改安装说明或产物边界前必读。
-- [docs/MAC_ACCEPTANCE.md](docs/MAC_ACCEPTANCE.md)：本机无法用 Xcode 编译、或要接手第一批九个下游应用的真机验收前必读。不读会把「源码已写」说成「已在本机验证」，或把尚未进仓的发版脚本/模板当成已经有。
+- [docs/MAC_ACCEPTANCE.md](docs/MAC_ACCEPTANCE.md)：本机无法用 Xcode 编译、接手第一批九个下游应用的真机验收、或本机因验收卡死 / 菜单栏图标突然没了时**必读**。不读会把「源码已写」说成「已在本机验证」，或一次藏多个图标 / 打开构建目录把电脑打满。
