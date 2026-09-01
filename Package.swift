@@ -1,0 +1,40 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "MacKit",
+    platforms: [
+        .macOS(.v15)
+    ],
+    products: [
+        .library(name: "MacKitCore", targets: ["MacKitCore"]),
+        .library(name: "MacKitLaunchAtLogin", targets: ["MacKitLaunchAtLogin"]),
+        .library(name: "MacKitLifecycle", targets: ["MacKitLifecycle"]),
+        .library(name: "MacKitStatusItem", targets: ["MacKitStatusItem"]),
+        .library(name: "MacKitOverlay", targets: ["MacKitOverlay"]),
+        .library(name: "MacKitSettingsWindow", targets: ["MacKitSettingsWindow"]),
+        .library(name: "MacKitUpdater", targets: ["MacKitUpdater"]),
+        .library(name: "MacKitGlass", targets: ["MacKitGlass"])
+    ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.2")
+    ],
+    targets: [
+        .target(name: "MacKitCore"),
+        .target(name: "MacKitLaunchAtLogin", dependencies: ["MacKitCore"]),
+        .target(name: "MacKitLifecycle"),
+        .target(name: "MacKitStatusItem", dependencies: ["MacKitCore"]),
+        .target(name: "MacKitOverlay", dependencies: ["MacKitCore"]),
+        .target(name: "MacKitSettingsWindow", dependencies: ["MacKitLifecycle"]),
+        .target(
+            name: "MacKitUpdater",
+            dependencies: [
+                "MacKitCore",
+                .product(name: "Sparkle", package: "Sparkle")
+            ]
+        ),
+        .target(name: "MacKitGlass"),
+        .testTarget(name: "MacKitCoreTests", dependencies: ["MacKitCore"]),
+        .testTarget(name: "MacKitLifecycleTests", dependencies: ["MacKitLifecycle"])
+    ]
+)
