@@ -86,12 +86,28 @@ final class MenuBarReopenPolicyTests: XCTestCase {
             MenuBarReopenPolicy.presentation(iconVisible: false, isReopenOrLaunch: true),
             .showRecoveryWindow
         )
+        XCTAssertTrue(MenuBarReopenPolicy.shouldShowRecoveryWindow(iconVisible: false))
     }
 
     func testVisibleIconDoesNotForceRecovery() {
         XCTAssertEqual(
             MenuBarReopenPolicy.presentation(iconVisible: true, isReopenOrLaunch: true),
             .none
+        )
+        XCTAssertFalse(MenuBarReopenPolicy.shouldShowRecoveryWindow(iconVisible: true))
+    }
+
+    func testLoginLaunchNeverShowsRecoveryEvenIfIconHidden() {
+        XCTAssertEqual(
+            MenuBarReopenPolicy.presentation(
+                iconVisible: false,
+                isReopenOrLaunch: true,
+                isLoginLaunch: true
+            ),
+            .none
+        )
+        XCTAssertFalse(
+            MenuBarReopenPolicy.shouldShowRecoveryWindow(iconVisible: false, isLoginLaunch: true)
         )
     }
 }

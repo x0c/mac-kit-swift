@@ -17,3 +17,10 @@ final class AutofillHeuristicGuardTests: XCTestCase {
         XCTAssertEqual(suite.bool(forKey: AutofillHeuristicGuard.defaultsKey), false)
     }
 }
+
+final class LoginLaunchDetectorAPITests: XCTestCase {
+    func testDetectorIsReadableWithoutCrashing() {
+        // 单测进程不是登录项拉起；只保证 API 可调用且返回 Bool。
+        _ = LoginLaunchDetector.isLaunchedAsLoginItem
+    }
+}

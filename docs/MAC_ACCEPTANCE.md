@@ -17,11 +17,13 @@
 
 ## 本包
 
-当前公开 tag：`v0.1.0`、`v0.1.1`（最低系统 14）。
+当前公开 tag：`v0.1.0`、`v0.1.1`（最低系统 14）、`v0.1.2`（登录静默判定 + `MenuBarReopenPolicy.isLoginLaunch`）。
 
-1. `swift test`（至少 `MacKitCoreTests`）
+1. `swift test`（至少 `MacKitCoreTests`；含登录静默不弹恢复窗用例）
 2. Xcode 把本包作为依赖加进一个空白菜单栏应用，只链接 `MacKitLaunchAtLogin`，确认没有被拉进 Sparkle
 3. 再链接 `MacKitUpdater`，确认 Sparkle 才会进产物
+
+登录静默与「图标即主入口不得隐藏」的产品规则以全局 `MACOS_APP_DEVELOPMENT_GUIDE.md` 为准；本包只提供 `LoginLaunchDetector` 与 reopen 判定。
 
 ## 接入了菜单栏能力的应用（2026-09-01 源码已接）
 
