@@ -35,6 +35,7 @@ let package = Package(
         ),
         .target(name: "MacKitGlass"),
         .testTarget(name: "MacKitCoreTests", dependencies: ["MacKitCore"]),
-        .testTarget(name: "MacKitLifecycleTests", dependencies: ["MacKitLifecycle"])
+        .testTarget(name: "MacKitLifecycleTests", dependencies: ["MacKitLifecycle"]),
+        .testTarget(name: "MacKitUpdaterTests", dependencies: ["MacKitUpdater"])
     ]
 )

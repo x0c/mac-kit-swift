@@ -1,30 +1,79 @@
+import Foundation
 import MacKitCore
 import Sparkle
 
 /// Sparkle 适配。没有公开更新源的应用不要依赖本单元，改用 `PersonalBuildUpdateChecker`。
+///
+/// 默认无参初始化与历史行为一致：立即 `startingUpdater`，两委托为 nil。
+/// 需要温和提醒 / 安装前收尾的产品可注入委托；缺 feed+key 时不要启动的产品打开 `requiresFeedConfiguration`。
 @MainActor
 public final class SparkleUpdateChecker: NSObject {
-    private lazy var controller = SPUStandardUpdaterController(
-        startingUpdater: true,
-        updaterDelegate: nil,
-        userDriverDelegate: nil
-    )
+    private let controller: SPUStandardUpdaterController?
 
-    public override init() {
+    /// - Parameters:
+    ///   - startingUpdater: 是否在创建控制器时立即启动 Sparkle（默认 true）。
+    ///   - updaterDelegate: 可选 `SPUUpdaterDelegate`（如安装前收尾）；库不实现具体收尾。
+    ///   - userDriverDelegate: 可选 `SPUStandardUserDriverDelegate`（如温和提醒）；`@Published` 等状态留产品。
+    ///   - requiresFeedConfiguration: 为 true 时仅当 Info.plist 同时具备非空 `SUFeedURL` 与 `SUPublicEDKey` 才创建控制器，否则 `controller` 为 nil，避免启动失败弹窗。
+    public init(
+        startingUpdater: Bool = true,
+        updaterDelegate: (any SPUUpdaterDelegate)? = nil,
+        userDriverDelegate: (any SPUStandardUserDriverDelegate)? = nil,
+        requiresFeedConfiguration: Bool = false
+    ) {
+        if requiresFeedConfiguration, !Self.hasUsableSparkleConfiguration() {
+            self.controller = nil
+        } else {
+            self.controller = SPUStandardUpdaterController(
+                startingUpdater: startingUpdater,
+                updaterDelegate: updaterDelegate,
+                userDriverDelegate: userDriverDelegate
+            )
+        }
         super.init()
-        _ = controller
     }
 
+    /// 是否已创建并持有 Sparkle 控制器（门控未通过时为 false）。
+    public var isUpdaterAvailable: Bool {
+        controller != nil
+    }
+
+    /// Sparkle 更新器。门控未通过时 precondition 失败；产品应先查 `isUpdaterAvailable`。
     public var updater: SPUUpdater {
-        controller.updater
+        guard let controller else {
+            preconditionFailure(
+                "Sparkle 未启动：缺少可用 SUFeedURL/SUPublicEDKey，或 requiresFeedConfiguration 为 true 且配置不全。请先查 isUpdaterAvailable / hasUsableSparkleConfiguration。"
+            )
+        }
+        return controller.updater
     }
 
+    /// 当前是否有更新安装会话进行中；无控制器时视为 false。
     public var isSessionInProgress: Bool {
-        updater.sessionInProgress
+        controller?.updater.sessionInProgress ?? false
     }
 
     @objc
     public func checkForUpdates(_ sender: Any?) {
-        updater.checkForUpdates()
+        controller?.updater.checkForUpdates()
+    }
+
+    /// 判定 Bundle 的 Info.plist 是否同时具备非空的 `SUFeedURL` 与 `SUPublicEDKey`。
+    /// 缺配置时的用户文案 / NSAlert 由产品自行展示。
+    nonisolated public static func hasUsableSparkleConfiguration(in bundle: Bundle = .main) -> Bool {
+        hasUsableSparkleConfiguration(
+            feedURL: bundle.object(forInfoDictionaryKey: "SUFeedURL") as? String,
+            publicEDKey: bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String
+        )
+    }
+
+    /// 纯字符串门控，便于单测与产品侧预检；空白视为未配置。
+    nonisolated public static func hasUsableSparkleConfiguration(
+        feedURL: String?,
+        publicEDKey: String?
+    ) -> Bool {
+        let feed = feedURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let key = publicEDKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !feed.isEmpty && !key.isEmpty
     }
 }

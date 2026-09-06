@@ -17,7 +17,7 @@
 
 ## 本包
 
-当前公开 tag：`v0.1.0`、`v0.1.1`（最低系统 14）、`v0.1.2`（登录静默判定 + `MenuBarReopenPolicy.isLoginLaunch`）。
+当前公开 tag：`v0.1.0`、`v0.1.1`（最低系统 14）、`v0.1.2`（登录静默判定 + `MenuBarReopenPolicy.isLoginLaunch`）、`v0.1.3`（`SparkleUpdateChecker` 委托注入 + feed/key 门控）。
 
 1. `swift test`（至少 `MacKitCoreTests`；含登录静默不弹恢复窗用例）
 2. Xcode 把本包作为依赖加进一个空白菜单栏应用，只链接 `MacKitLaunchAtLogin`，确认没有被拉进 Sparkle
