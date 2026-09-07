@@ -89,12 +89,48 @@ final class MenuBarReopenPolicyTests: XCTestCase {
         XCTAssertTrue(MenuBarReopenPolicy.shouldShowRecoveryWindow(iconVisible: false))
     }
 
-    func testVisibleIconDoesNotForceRecovery() {
+    func testVisibleIconDoesNotForceRecoveryByDefault() {
         XCTAssertEqual(
             MenuBarReopenPolicy.presentation(iconVisible: true, isReopenOrLaunch: true),
             .none
         )
         XCTAssertFalse(MenuBarReopenPolicy.shouldShowRecoveryWindow(iconVisible: true))
+    }
+
+    func testMenubarPrimarySecondLaunchWithinWindowShowsEvenIfIconVisible() {
+        XCTAssertEqual(
+            MenuBarReopenPolicy.presentation(
+                iconVisible: true,
+                isReopenOrLaunch: true,
+                menubarIsPrimaryEntry: true,
+                secondsSinceReady: 15
+            ),
+            .showRecoveryWindow
+        )
+    }
+
+    func testMenubarPrimarySecondLaunchOutsideWindowDoesNotForceWhenIconVisible() {
+        XCTAssertEqual(
+            MenuBarReopenPolicy.presentation(
+                iconVisible: true,
+                isReopenOrLaunch: true,
+                menubarIsPrimaryEntry: true,
+                secondsSinceReady: 61
+            ),
+            .none
+        )
+    }
+
+    func testMenubarPrimaryOutsideWindowStillShowsWhenIconHidden() {
+        XCTAssertEqual(
+            MenuBarReopenPolicy.presentation(
+                iconVisible: false,
+                isReopenOrLaunch: true,
+                menubarIsPrimaryEntry: true,
+                secondsSinceReady: 120
+            ),
+            .showRecoveryWindow
+        )
     }
 
     func testLoginLaunchNeverShowsRecoveryEvenIfIconHidden() {
@@ -108,6 +144,16 @@ final class MenuBarReopenPolicyTests: XCTestCase {
         )
         XCTAssertFalse(
             MenuBarReopenPolicy.shouldShowRecoveryWindow(iconVisible: false, isLoginLaunch: true)
+        )
+        XCTAssertEqual(
+            MenuBarReopenPolicy.presentation(
+                iconVisible: true,
+                isReopenOrLaunch: true,
+                isLoginLaunch: true,
+                menubarIsPrimaryEntry: true,
+                secondsSinceReady: 5
+            ),
+            .none
         )
     }
 }
