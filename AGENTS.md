@@ -12,6 +12,10 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 - 公共组件架构定稿后直接进入代码迁移，文档只同步已经实现或明确约束的事实，不能用持续补设计文档代替实现。
 - 每次下游迁移必须同时删除本地重复实现，完成测试、发布和真实部署验证；不能只接入依赖后保留两套代码路径。
 
+## 版本管理
+
+每个组件是独立私有仓库（`Max/<组件名>`），本目录根文件与 `docs/` 由 `Max/shared-platform` 管理，组件目录在根仓 `.gitignore` 中排除。远端统一为 `ssh://git@forgejo.caozc.top:2222/Max/<组件名>.git`；新增组件必须同时建私有远端并首次推送，不允许游离于版本管理之外的工作副本。`go-authkit`、`go-events`、`go-dedup`、`go-objectstore` 仍是公开仓库，切换为私有需要先给全部消费方配置 `GOPRIVATE` 与凭据，属待定决定，不得单方面改可见性。
+
 ## 文档导航
 
 - [docs/UNIFIED_COMPONENT_STANDARDS.md](~/Codes/SharedPlatform/docs/UNIFIED_COMPONENT_STANDARDS.md)：新增、评审或迁移任一跨产品公共组件，或排查共享模块 CI / Docker 构建前必读；统一配置、鉴权、健康检查、错误、重试、发布和迁移口径。
@@ -21,6 +25,7 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 - [docs/GO_SERVICEKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/GO_SERVICEKIT_ARCHITECTURE.md): Go service configuration, health checks, shutdown, worker lifetime, persistent-work progress checks, and basic PostgreSQL connections.
 - [docs/GO_OBJECTSTORE_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/GO_OBJECTSTORE_ARCHITECTURE.md)：新增、评审或迁移 Go 对象存储、S3 兼容后端、流式读写与签名能力前必读；产品键布局、授权、媒体派生和 GC 留在产品侧。
 - [docs/PUSHCENTER_GO_SDK_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/PUSHCENTER_GO_SDK_ARCHITECTURE.md)：新增、评审或迁移后端服务调用 PushCenter 前必读。
+- [docs/BILLING_PLATFORM_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/BILLING_PLATFORM_ARCHITECTURE.md)：多应用内购、账本、权益引擎（`BillingCenter`）与跨 Apple 客户端 SDK（`billing-kit-swift`）架构设计。
 - [docs/SWIFT_CLIENTKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_CLIENTKIT_ARCHITECTURE.md)：新增、评审或迁移 Apple 客户端登录、Supabase 会话、Bearer 请求、网络状态、离线写队列基础设施前必读。
 - [../_standards/workspace-docs/swift-docs/offline-first-sync.md](~/Codes/_standards/workspace-docs/swift-docs/offline-first-sync.md)：给共享客户端包增补离线队列能力、或评估下游应用是否该接入队列骨架前必读。**关键裁定**：当前骨架只有「顺序重放 + 失败即抛」，接入前必须先补失败分级、退避与终态判定，否则下游接入即能力倒退。
 - [docs/SWIFT_LOCATIONKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_LOCATIONKIT_ARCHITECTURE.md)：新增、评审或迁移 Apple 客户端位置变化检测、圆形地理围栏、授权阶梯、坐标转换、历史轨迹聚类、柔性日期解析前必读。
@@ -28,13 +33,15 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 - [go-authkit/AGENTS.md](~/Codes/SharedPlatform/go-authkit/AGENTS.md)：**统一用户身份鉴权库（唯一权威实现）**；新增/评审/排查任何服务的登录鉴权、JWT 校验、`X-User-Id` 信任前必读。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-authkit.git`
 - [go-events/](~/Codes/SharedPlatform/go-events/)：Go 事件链路库；迁移 JotBox 事件生产、Kafka/Avro/Schema Registry 编解码和消费端解析时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-events.git`
 - [go-dedup/](~/Codes/SharedPlatform/go-dedup/)：文本+图像去重指纹 SDK 与本地整理 CLI；迁移上传去重、agent 整理相册/文档时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-dedup.git`
-- [go-llmclient/](~/Codes/SharedPlatform/go-llmclient/)：Go 大模型网关客户端；迁移各服务 OpenAI 兼容 `/chat/completions` 调用、JSON 模式和重试时使用。
-- [go-servicekit/](~/Codes/SharedPlatform/go-servicekit/)：Go 服务基础包；迁移环境变量解析、`/healthz`、HTTP server、worker 生命周期、PostgreSQL pool 和重试工具时使用。
-- [push-center-go/](~/Codes/SharedPlatform/push-center-go/)：PushCenter Go SDK；迁移后端服务推送调用时使用。
-- [client-kit-swift/](~/Codes/SharedPlatform/client-kit-swift/)：Swift 客户端基础包；迁移 Apple 客户端会话、Bearer 请求、网络状态、离线写队列基础设施时使用。
+- [go-llmclient/](~/Codes/SharedPlatform/go-llmclient/)：Go 大模型网关客户端；迁移各服务 OpenAI 兼容 `/chat/completions` 调用、JSON 模式和重试时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-llmclient.git`
+- [go-servicekit/](~/Codes/SharedPlatform/go-servicekit/)：Go 服务基础包；迁移环境变量解析、`/healthz`、HTTP server、worker 生命周期、PostgreSQL pool 和重试工具时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-servicekit.git`
+- [push-center-go/](~/Codes/SharedPlatform/push-center-go/)：PushCenter Go SDK；迁移后端服务推送调用时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/push-center-go.git`
+- [billing-kit-swift/](~/Codes/SharedPlatform/billing-kit-swift/)：Apple 内购与权益统一 Swift SDK（StoreKit 2 + Ed25519 离线快照校验）；架构见 [docs/BILLING_PLATFORM_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/BILLING_PLATFORM_ARCHITECTURE.md)。Remote：`ssh://git@forgejo.caozc.top:2222/Max/billing-kit-swift.git`
+- [client-kit-swift/](~/Codes/SharedPlatform/client-kit-swift/)：Swift 客户端基础包；迁移 Apple 客户端会话、Bearer 请求、网络状态、离线写队列基础设施时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/client-kit-swift.git`
 - [location-kit-swift/](~/Codes/SharedPlatform/location-kit-swift/)：Swift 定位采集内核；迁移 Apple 客户端位置变化检测、圆形地理围栏（`GeofenceMonitor`）、授权阶梯、坐标转换、历史轨迹聚类、柔性日期解析时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/location-kit-swift.git`
+- [markdown-kit-swift/](~/Codes/SharedPlatform/markdown-kit-swift/)：私有闭源 Markdown 引擎与原生 TextKit 2 渲染/编辑组件（`NeatMarkCore` + `NeatMarkdownKit`，含只读预览与全功能实时编辑双档位）；供 NeatMark 与 NeatEditor 商业版接入。Remote：`ssh://git@forgejo.caozc.top:2222/Max/markdown-kit-swift.git`
 - [mac-kit-swift/](~/Codes/SharedPlatform/mac-kit-swift/)：macOS 应用基础包；迁移开机自启、菜单栏生命周期、浮层点外面关、权限检查或新开 Mac 应用脚手架时使用。公开依赖 `https://github.com/x0c/mac-kit-swift`。内网镜像 `ssh://git@forgejo.caozc.top:2222/Max/mac-kit-swift.git`。架构见 [docs/SWIFT_MACKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_MACKIT_ARCHITECTURE.md)。
-- [backend-template-java/](~/Codes/SharedPlatform/backend-template-java/): Existing Java template for maintenance and migration reference only. New services follow the [global platform constraints](~/.config/agentsync/AGENTS.md#coding-data-and-repository-changes).
+- [backend-template-java/](~/Codes/SharedPlatform/backend-template-java/): Existing Java template for maintenance and migration reference only. New services follow the [global platform constraints](~/.config/agentsync/AGENTS.md#coding-data-and-repository-changes).。Remote：`ssh://git@forgejo.caozc.top:2222/Max/backend-template-java.git`
 
 <!-- managed:inherited-agents:end -->
 

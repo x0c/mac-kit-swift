@@ -5,32 +5,74 @@ import Sparkle
 /// Sparkle 适配。没有公开更新源的应用不要依赖本单元，改用 `PersonalBuildUpdateChecker`。
 ///
 /// 默认无参初始化与历史行为一致：立即 `startingUpdater`，两委托为 nil。
-/// 需要温和提醒 / 安装前收尾的产品可注入委托；缺 feed+key 时不要启动的产品打开 `requiresFeedConfiguration`。
+/// 菜单栏与混合应用可通过 `gentleReminderMode` 启用温和更新提醒（系统通知 + 可观察版本状态）；
+/// 缺 feed+key 时不要启动的产品打开 `requiresFeedConfiguration`。
 @MainActor
 public final class SparkleUpdateChecker: NSObject {
+    public let availability: UpdateAvailabilityState
+    public let gentleReminder: GentleUpdateReminderCoordinator?
     private let controller: SPUStandardUpdaterController?
 
     /// - Parameters:
     ///   - startingUpdater: 是否在创建控制器时立即启动 Sparkle（默认 true）。
     ///   - updaterDelegate: 可选 `SPUUpdaterDelegate`（如安装前收尾）；库不实现具体收尾。
-    ///   - userDriverDelegate: 可选 `SPUStandardUserDriverDelegate`（如温和提醒）；`@Published` 等状态留产品。
+    ///   - userDriverDelegate: 可选自定义 `SPUStandardUserDriverDelegate`；传入后会覆盖 `gentleReminderMode`。
     ///   - requiresFeedConfiguration: 为 true 时仅当 Info.plist 同时具备非空 `SUFeedURL` 与 `SUPublicEDKey` 才创建控制器，否则 `controller` 为 nil，避免启动失败弹窗。
+    ///   - gentleReminderMode: 当未提供自定义 `userDriverDelegate` 时，启用内置温和更新提醒协调器（系统通知 + `availability`）。
+    ///   - availability: 外部传入的可观察版本状态容器，默认新建独立实例。
     public init(
         startingUpdater: Bool = true,
         updaterDelegate: (any SPUUpdaterDelegate)? = nil,
         userDriverDelegate: (any SPUStandardUserDriverDelegate)? = nil,
-        requiresFeedConfiguration: Bool = false
+        requiresFeedConfiguration: Bool = false,
+        gentleReminderMode: GentleUpdatePresentationMode? = nil,
+        availability: UpdateAvailabilityState = UpdateAvailabilityState()
     ) {
+        self.availability = availability
         if requiresFeedConfiguration, !Self.hasUsableSparkleConfiguration() {
+            self.gentleReminder = nil
             self.controller = nil
-        } else {
-            self.controller = SPUStandardUpdaterController(
-                startingUpdater: startingUpdater,
-                updaterDelegate: updaterDelegate,
-                userDriverDelegate: userDriverDelegate
-            )
+            super.init()
+            return
         }
+
+        let coordinator: GentleUpdateReminderCoordinator?
+        let resolvedUserDriverDelegate: (any SPUStandardUserDriverDelegate)?
+        if let userDriverDelegate {
+            coordinator = nil
+            resolvedUserDriverDelegate = userDriverDelegate
+        } else if let gentleReminderMode {
+            let reminder = GentleUpdateReminderCoordinator(
+                mode: gentleReminderMode,
+                availability: availability
+            )
+            coordinator = reminder
+            resolvedUserDriverDelegate = reminder
+        } else {
+            coordinator = nil
+            resolvedUserDriverDelegate = nil
+        }
+
+        self.gentleReminder = coordinator
+        self.controller = SPUStandardUpdaterController(
+            startingUpdater: startingUpdater,
+            updaterDelegate: updaterDelegate,
+            userDriverDelegate: resolvedUserDriverDelegate
+        )
         super.init()
+
+        coordinator?.onActivateUpdate = { [weak self] in
+            self?.checkForUpdates(nil)
+        }
+    }
+
+    public var availableVersion: String? {
+        availability.availableVersion
+    }
+
+    public var onAvailableVersionChange: (@MainActor (String?) -> Void)? {
+        get { gentleReminder?.onAvailableVersionChange }
+        set { gentleReminder?.onAvailableVersionChange = newValue }
     }
 
     /// 是否已创建并持有 Sparkle 控制器（门控未通过时为 false）。
