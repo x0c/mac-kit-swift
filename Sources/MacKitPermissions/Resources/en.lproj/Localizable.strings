@@ -1,0 +1,16 @@
+"permission.accessibility.title" = "Accessibility";
+"permission.accessibility.macos27.title" = "Device Control and Data Access";
+"permission.inputMonitoring.title" = "Input Monitoring";
+"permission.screenRecording.title" = "Screen Recording";
+"permission.fullDiskAccess.title" = "Full Disk Access";
+"permission.microphone.title" = "Microphone";
+"permission.localNetwork.title" = "Local Network";
+
+"guide.drag.instruction" = "Drag %@ into the %@ list in System Settings, then turn its switch on.";
+"guide.toggle.instruction" = "Open System Settings and turn on %1$@ access for %2$@.";
+"guide.drag.hint" = "Drag into System Settings";
+"guide.button.openSettings" = "Open System Settings";
+"guide.button.revealInFinder" = "Reveal in Finder";
+"guide.button.close" = "Close";
+"guide.step.progress" = "Step %d of %d";
+"guide.status.granted" = "Granted";

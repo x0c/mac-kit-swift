@@ -1,0 +1,16 @@
+"permission.accessibility.title" = "辅助功能";
+"permission.accessibility.macos27.title" = "设备控制与数据访问";
+"permission.inputMonitoring.title" = "输入监控";
+"permission.screenRecording.title" = "录屏与系统录音";
+"permission.fullDiskAccess.title" = "完全磁盘访问权限";
+"permission.microphone.title" = "麦克风";
+"permission.localNetwork.title" = "本地网络";
+
+"guide.drag.instruction" = "将 %@ 拖入系统设置的「%@」列表中，并开启开关。";
+"guide.toggle.instruction" = "打开系统设置，为 %2$@ 开启「%1$@」权限开关。";
+"guide.drag.hint" = "拖入系统设置";
+"guide.button.openSettings" = "打开系统设置";
+"guide.button.revealInFinder" = "在访达中显示";
+"guide.button.close" = "关闭";
+"guide.step.progress" = "第 %d / %d 步";
+"guide.status.granted" = "已授权";
