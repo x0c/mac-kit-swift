@@ -2,6 +2,7 @@ import AppKit
 
 /// 通透玻璃配方：只改外观私有属性，不改路径。圆角与 tint 由调用方传入。
 @available(macOS 26.0, *)
+@MainActor
 public enum ClearLiquidGlass {
     private typealias IntegerSetter = @convention(c) (AnyObject, Selector, Int) -> Void
 

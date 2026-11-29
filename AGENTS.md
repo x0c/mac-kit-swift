@@ -21,10 +21,11 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 - [docs/UNIFIED_COMPONENT_STANDARDS.md](~/Codes/SharedPlatform/docs/UNIFIED_COMPONENT_STANDARDS.md)：新增、评审或迁移任一跨产品公共组件，或排查共享模块 CI / Docker 构建前必读；统一配置、鉴权、健康检查、错误、重试、发布和迁移口径。
 - [docs/GO_EVENTS_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/GO_EVENTS_ARCHITECTURE.md): Materialized events, Kafka/Avro/Schema Registry boundaries, product-owned consumer commits, downstream completion evidence, and replay verification.
 - [docs/GO_DEDUP_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/GO_DEDUP_ARCHITECTURE.md)：新增、评审或迁移文本/图像去重指纹、本地整理 CLI 前必读。
-- [docs/GO_LLMCLIENT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/GO_LLMCLIENT_ARCHITECTURE.md)：新增、评审或迁移 Go 服务调用 OpenAI 兼容大模型网关前必读。
+- [docs/GO_LLMCLIENT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/GO_LLMCLIENT_ARCHITECTURE.md)：Go 网关客户端的 Chat、System One、传输与错误边界，以及私有依赖的镜像构建交付。
 - [docs/GO_SERVICEKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/GO_SERVICEKIT_ARCHITECTURE.md): Go service configuration, health checks, shutdown, worker lifetime, persistent-work progress checks, and basic PostgreSQL connections.
 - [docs/GO_OBJECTSTORE_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/GO_OBJECTSTORE_ARCHITECTURE.md)：新增、评审或迁移 Go 对象存储、S3 兼容后端、流式读写与签名能力前必读；产品键布局、授权、媒体派生和 GC 留在产品侧。
 - [docs/PUSHCENTER_GO_SDK_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/PUSHCENTER_GO_SDK_ARCHITECTURE.md)：新增、评审或迁移后端服务调用 PushCenter 前必读。
+- [docs/WEB_UI_KIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/WEB_UI_KIT_ARCHITECTURE.md)：新增、评审或迁移后台/控制台 Web UI 到共享设计系统（GitHub Release 公开分发 `@x0c/ui` / `@x0c/tokens` 与 Forgejo 私有 `@caozc/brand` 及运行时 `theme.css`）前必读。
 - [docs/BILLING_PLATFORM_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/BILLING_PLATFORM_ARCHITECTURE.md)：多应用内购、账本、权益引擎（`BillingCenter`）与跨 Apple 客户端 SDK（`billing-kit-swift`）架构设计。
 - [docs/SWIFT_CLIENTKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_CLIENTKIT_ARCHITECTURE.md)：新增、评审或迁移 Apple 客户端登录、Supabase 会话、Bearer 请求、网络状态、离线写队列基础设施前必读。
 - [../_standards/workspace-docs/swift-docs/offline-first-sync.md](~/Codes/_standards/workspace-docs/swift-docs/offline-first-sync.md)：给共享客户端包增补离线队列能力、或评估下游应用是否该接入队列骨架前必读。**关键裁定**：当前骨架只有「顺序重放 + 失败即抛」，接入前必须先补失败分级、退避与终态判定，否则下游接入即能力倒退。
@@ -33,14 +34,18 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 - [go-authkit/AGENTS.md](~/Codes/SharedPlatform/go-authkit/AGENTS.md)：**统一用户身份鉴权库（唯一权威实现）**；新增/评审/排查任何服务的登录鉴权、JWT 校验、`X-User-Id` 信任前必读。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-authkit.git`
 - [go-events/](~/Codes/SharedPlatform/go-events/)：Go 事件链路库；迁移 JotBox 事件生产、Kafka/Avro/Schema Registry 编解码和消费端解析时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-events.git`
 - [go-dedup/](~/Codes/SharedPlatform/go-dedup/)：文本+图像去重指纹 SDK 与本地整理 CLI；迁移上传去重、agent 整理相册/文档时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-dedup.git`
-- [go-llmclient/](~/Codes/SharedPlatform/go-llmclient/)：Go 大模型网关客户端；迁移各服务 OpenAI 兼容 `/chat/completions` 调用、JSON 模式和重试时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-llmclient.git`
+- [go-llmclient/](~/Codes/SharedPlatform/go-llmclient/)：Go 大模型网关客户端：`/chat/completions`、JSON 模式与 `/systemone` 决策。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-llmclient.git`
 - [go-servicekit/](~/Codes/SharedPlatform/go-servicekit/)：Go 服务基础包；迁移环境变量解析、`/healthz`、HTTP server、worker 生命周期、PostgreSQL pool 和重试工具时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-servicekit.git`
 - [push-center-go/](~/Codes/SharedPlatform/push-center-go/)：PushCenter Go SDK；迁移后端服务推送调用时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/push-center-go.git`
+- [web-ui-kit/](~/Codes/SharedPlatform/web-ui-kit/)：公开共享前端设计系统（`@x0c/ui` 与 `@x0c/tokens`，通过 GitHub Release 不可变 `.tgz` 压缩包免鉴权分发），含 Flat Monochrome Token、可选 Geist 字体、基础原语、后台外壳模式及预览 Playground。公开真源 `https://github.com/x0c/web-ui-kit`。
+- [caozc-brand/](~/Codes/SharedPlatform/caozc-brand/)：私有 `caozc` 品牌层（`@caozc/brand`，发布至 Forgejo npm），提供 `CaozcMark`、`CaozcWordmark`、`CaozcBrandMark` 与 `CaozcBrandLockup`。Remote：`ssh://git@forgejo.caozc.top:2222/Max/caozc-brand.git`
 - [billing-kit-swift/](~/Codes/SharedPlatform/billing-kit-swift/)：Apple 内购与权益统一 Swift SDK（StoreKit 2 + Ed25519 离线快照校验）；架构见 [docs/BILLING_PLATFORM_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/BILLING_PLATFORM_ARCHITECTURE.md)。Remote：`ssh://git@forgejo.caozc.top:2222/Max/billing-kit-swift.git`
 - [client-kit-swift/](~/Codes/SharedPlatform/client-kit-swift/)：Swift 客户端基础包；迁移 Apple 客户端会话、Bearer 请求、网络状态、离线写队列基础设施时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/client-kit-swift.git`
 - [location-kit-swift/](~/Codes/SharedPlatform/location-kit-swift/)：Swift 定位采集内核；迁移 Apple 客户端位置变化检测、圆形地理围栏（`GeofenceMonitor`）、授权阶梯、坐标转换、历史轨迹聚类、柔性日期解析时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/location-kit-swift.git`
-- [markdown-kit-swift/](~/Codes/SharedPlatform/markdown-kit-swift/)：私有闭源 Markdown 引擎与原生 TextKit 2 渲染/编辑组件（`NeatMarkCore` + `NeatMarkdownKit`，含只读预览与全功能实时编辑双档位）；供 NeatMark 与 NeatEditor 商业版接入。Remote：`ssh://git@forgejo.caozc.top:2222/Max/markdown-kit-swift.git`
+- [markdown-kit-swift/](~/Codes/SharedPlatform/markdown-kit-swift/)：私有闭源 Markdown 引擎与原生 TextKit 2 渲染/编辑组件（`NeatMarkCore` + `NeatMarkdownKit`，含只读预览与全功能实时编辑双档位）；供 NeatMark 与 NeatEditor 商业版接入。架构、包结构、tag 锁定与引擎/产品差异闸门见 [docs/SWIFT_MARKDOWNKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_MARKDOWNKIT_ARCHITECTURE.md)。Remote：`ssh://git@forgejo.caozc.top:2222/Max/markdown-kit-swift.git`
 - [mac-kit-swift/](~/Codes/SharedPlatform/mac-kit-swift/)：macOS 应用基础包；迁移开机自启、菜单栏生命周期、浮层点外面关、权限检查或新开 Mac 应用脚手架时使用。公开依赖 `https://github.com/x0c/mac-kit-swift`。内网镜像 `ssh://git@forgejo.caozc.top:2222/Max/mac-kit-swift.git`。架构见 [docs/SWIFT_MACKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_MACKIT_ARCHITECTURE.md)。
+
+- [subswap-kit-swift/](~/Codes/SharedPlatform/subswap-kit-swift/)：Subswap 配额快照模型、解码排序与同心圆环 SwiftUI 组件库；供独立客户端与只读宿主端共用。公开依赖 `https://github.com/x0c/subswap-kit-swift`。内网镜像 `ssh://git@forgejo.caozc.top:2222/Max/subswap-kit-swift.git`。架构见 [docs/SWIFT_SUBSWAPKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_SUBSWAPKIT_ARCHITECTURE.md)。
 - [backend-template-java/](~/Codes/SharedPlatform/backend-template-java/): Existing Java template for maintenance and migration reference only. New services follow the [global platform constraints](~/.config/agentsync/AGENTS.md#coding-data-and-repository-changes).。Remote：`ssh://git@forgejo.caozc.top:2222/Max/backend-template-java.git`
 
 <!-- managed:inherited-agents:end -->

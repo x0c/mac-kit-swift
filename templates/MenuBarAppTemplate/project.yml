@@ -1,0 +1,42 @@
+name: MyMenuBarApp
+
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  developmentLanguage: en
+
+packages:
+  MacKit:
+    url: https://github.com/x0c/mac-kit-swift
+    from: "0.2.0"
+
+targets:
+  MyMenuBarApp:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.MyMenuBarApp
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+    dependencies:
+      - package: MacKit
+        product: MacKitCore
+      - package: MacKit
+        product: MacKitLaunchAtLogin
+      - package: MacKit
+        product: MacKitLifecycle
+      - package: MacKit
+        product: MacKitStatusItem
+
+  MyMenuBarAppTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+    dependencies:
+      - target: MyMenuBarApp

@@ -23,7 +23,7 @@ let package = Package(
         .target(name: "MacKitCore"),
         .target(name: "MacKitLaunchAtLogin", dependencies: ["MacKitCore"]),
         .target(name: "MacKitLifecycle"),
-        .target(name: "MacKitStatusItem", dependencies: ["MacKitCore"]),
+        .target(name: "MacKitStatusItem", dependencies: ["MacKitCore", "MacKitLifecycle"]),
         .target(name: "MacKitOverlay", dependencies: ["MacKitCore"]),
         .target(name: "MacKitSettingsWindow", dependencies: ["MacKitLifecycle"]),
         .target(
@@ -36,6 +36,7 @@ let package = Package(
         .target(name: "MacKitGlass"),
         .testTarget(name: "MacKitCoreTests", dependencies: ["MacKitCore"]),
         .testTarget(name: "MacKitLifecycleTests", dependencies: ["MacKitLifecycle"]),
+        .testTarget(name: "MacKitStatusItemTests", dependencies: ["MacKitCore", "MacKitLifecycle", "MacKitStatusItem"]),
         .testTarget(name: "MacKitUpdaterTests", dependencies: ["MacKitUpdater"])
     ]
 )

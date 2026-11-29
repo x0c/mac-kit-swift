@@ -17,18 +17,21 @@ public struct StatusItemCommand {
     public var title: String
     public var keyEquivalent: String
     public var isSeparator: Bool
+    public var standardSlot: StandardMenuSlot?
     public var action: () -> Void
     public var state: () -> NSControl.StateValue
 
     public init(
         title: String,
         keyEquivalent: String = "",
+        standardSlot: StandardMenuSlot? = nil,
         action: @escaping () -> Void,
         state: @escaping () -> NSControl.StateValue = { .off }
     ) {
         self.title = title
         self.keyEquivalent = keyEquivalent
         self.isSeparator = false
+        self.standardSlot = standardSlot
         self.action = action
         self.state = state
     }
@@ -38,6 +41,7 @@ public struct StatusItemCommand {
             title: "",
             keyEquivalent: "",
             isSeparator: true,
+            standardSlot: nil,
             action: {},
             state: { .off }
         )
@@ -47,12 +51,14 @@ public struct StatusItemCommand {
         title: String,
         keyEquivalent: String,
         isSeparator: Bool,
+        standardSlot: StandardMenuSlot?,
         action: @escaping () -> Void,
         state: @escaping () -> NSControl.StateValue
     ) {
         self.title = title
         self.keyEquivalent = keyEquivalent
         self.isSeparator = isSeparator
+        self.standardSlot = standardSlot
         self.action = action
         self.state = state
     }
@@ -86,6 +92,27 @@ public final class StatusItemController: NSObject {
     public func setCommands(_ commands: [StatusItemCommand]) {
         self.commands = commands
         rebuildMenu()
+    }
+
+    public func menuSnapshot() -> StandardMenuSnapshot {
+        var slots: Set<StandardMenuSlot> = []
+        var titles: [StandardMenuSlot: String] = [:]
+        var customCount = 0
+
+        for command in commands where !command.isSeparator {
+            if let slot = command.standardSlot {
+                slots.insert(slot)
+                titles[slot] = command.title
+            } else {
+                customCount += 1
+            }
+        }
+
+        return StandardMenuSnapshot(
+            presentSlots: slots,
+            titles: titles,
+            customCommandCount: customCount
+        )
     }
 
     public func setTemplateImage(_ image: NSImage, accessibilityLabel: String) {

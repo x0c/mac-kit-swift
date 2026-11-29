@@ -20,10 +20,21 @@ public enum LoginLaunchDetector {
         guard let event = NSAppleEventManager.shared().currentAppleEvent else {
             return false
         }
-        guard event.eventID == openApplicationEvent else {
+        return isLoginLaunchEvent(eventID: event.eventID, propDataCode: event.paramDescriptor(forKeyword: propDataKeyword)?.enumCodeValue)
+    }
+
+    /// 进程应按登录静默路径处理时为 `true`：覆盖显式 `keyAELaunchedAsLogInItem` 以及无 Apple Event 的 `SMAppService.mainApp` 登录拉起变体。
+    public static var isSilentLoginLaunch: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent else {
+            return true
+        }
+        return isLoginLaunchEvent(eventID: event.eventID, propDataCode: event.paramDescriptor(forKeyword: propDataKeyword)?.enumCodeValue)
+    }
+
+    internal static func isLoginLaunchEvent(eventID: AEEventID, propDataCode: OSType?) -> Bool {
+        guard eventID == openApplicationEvent else {
             return false
         }
-        return event.paramDescriptor(forKeyword: propDataKeyword)?
-            .enumCodeValue == launchedAsLoginItem
+        return propDataCode == launchedAsLoginItem
     }
 }
