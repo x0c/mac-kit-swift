@@ -27,20 +27,43 @@ public enum IconHideDisallowedReason: Equatable, Hashable, Sendable {
     case custom(String)
 }
 
+/// App-injected prompt shown after the user hides the menu bar icon, explaining how to reopen
+/// the app from Applications / Spotlight and turn the menu bar icon back on in its window.
+public struct HiddenIconPrompt: Equatable, Hashable, Sendable {
+    public var title: String
+    public var message: String
+    public var confirmTitle: String
+
+    public init(title: String, message: String, confirmTitle: String) {
+        self.title = title
+        self.message = message
+        self.confirmTitle = confirmTitle
+    }
+
+    public var isValid: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !confirmTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 /// Pure snapshot of a built status bar menu for automated compliance verification.
 public struct StandardMenuSnapshot: Equatable, Sendable {
     public var presentSlots: Set<StandardMenuSlot>
     public var titles: [StandardMenuSlot: String]
     public var customCommandCount: Int
+    public var hiddenIconPrompt: HiddenIconPrompt?
 
     public init(
         presentSlots: Set<StandardMenuSlot>,
         titles: [StandardMenuSlot: String],
-        customCommandCount: Int = 0
+        customCommandCount: Int = 0,
+        hiddenIconPrompt: HiddenIconPrompt? = nil
     ) {
         self.presentSlots = presentSlots
         self.titles = titles
         self.customCommandCount = customCommandCount
+        self.hiddenIconPrompt = hiddenIconPrompt
     }
 }
 
@@ -50,12 +73,14 @@ public enum StandardMenuCompliance {
         case missingRequiredSlot(StandardMenuSlot)
         case unexpectedHideIconSlot
         case emptyTitle(StandardMenuSlot)
+        case missingHiddenIconPrompt
         case missingSettingsWindowParity(StandardMenuSlot)
     }
 
     /// Validates that a menu snapshot includes every expected standard slot with non-empty titles,
-    /// omits `hideMenuBarIcon` when disallowed, and (when `settingsWindowSlots` is supplied)
-    /// confirms settings/main-window parity for every standard capability exposed in the menu.
+    /// provides a non-empty hidden-icon recovery prompt when hiding is enabled, omits `hideMenuBarIcon`
+    /// when disallowed, and (when `settingsWindowSlots` is supplied) confirms settings/main-window
+    /// parity for every standard capability exposed in the menu.
     public static func validate(
         snapshot: StandardMenuSnapshot,
         expectsHideIcon: Bool,
@@ -88,21 +113,32 @@ public enum StandardMenuCompliance {
             }
         }
 
-        if !expectsHideIcon && snapshot.presentSlots.contains(.hideMenuBarIcon) {
+        if expectsHideIcon {
+            guard let prompt = snapshot.hiddenIconPrompt, prompt.isValid else {
+                violations.append(.missingHiddenIconPrompt)
+                // Continue checking parity below.
+                return appendParityViolations(violations, snapshot: snapshot, settingsWindowSlots: settingsWindowSlots)
+            }
+        } else if snapshot.presentSlots.contains(.hideMenuBarIcon) {
             violations.append(.unexpectedHideIconSlot)
         }
 
-        if let windowSlots = settingsWindowSlots {
-            // Every standard action in the menu (except openMainWindow, which opens the window itself)
-            // must have an equivalent control in the settings/main window so hiding the icon never strands a capability.
-            let paritySlots: [StandardMenuSlot] = [.launchAtLogin, .hideMenuBarIcon, .checkForUpdates, .quit]
-            for slot in paritySlots where snapshot.presentSlots.contains(slot) {
-                if !windowSlots.contains(slot) {
-                    violations.append(.missingSettingsWindowParity(slot))
-                }
+        return appendParityViolations(violations, snapshot: snapshot, settingsWindowSlots: settingsWindowSlots)
+    }
+
+    private static func appendParityViolations(
+        _ initial: [Violation],
+        snapshot: StandardMenuSnapshot,
+        settingsWindowSlots: Set<StandardMenuSlot>?
+    ) -> [Violation] {
+        guard let windowSlots = settingsWindowSlots else { return initial }
+        var violations = initial
+        let paritySlots: [StandardMenuSlot] = [.launchAtLogin, .hideMenuBarIcon, .checkForUpdates, .quit]
+        for slot in paritySlots where snapshot.presentSlots.contains(slot) {
+            if !windowSlots.contains(slot) {
+                violations.append(.missingSettingsWindowParity(slot))
             }
         }
-
         return violations
     }
 }

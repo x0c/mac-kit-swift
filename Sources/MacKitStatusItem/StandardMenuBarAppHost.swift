@@ -56,6 +56,7 @@ public struct StandardStatusMenuSpec {
         case hideable(
             hideTitle: String,
             eligibility: IconHideEligibilityReason,
+            hiddenPrompt: HiddenIconPrompt,
             store: any MenuBarIconVisibilityStoring,
             onVisibilityChanged: ((Bool) -> Void)? = nil
         )
@@ -64,6 +65,13 @@ public struct StandardStatusMenuSpec {
         public var allowsHiding: Bool {
             if case .hideable = self { return true }
             return false
+        }
+
+        public var hiddenPrompt: HiddenIconPrompt? {
+            if case let .hideable(_, _, prompt, _, _) = self {
+                return prompt
+            }
+            return nil
         }
     }
 
@@ -140,7 +148,7 @@ public struct StandardStatusMenuSpec {
                 )
             )
         }
-        if case let .hideable(hideTitle, _, _, _) = iconVisibility {
+        if case let .hideable(hideTitle, _, _, _, _) = iconVisibility {
             middleItems.append(
                 StatusItemCommand(
                     title: hideTitle,
@@ -193,10 +201,11 @@ public final class StandardMenuBarAppHost {
 
     private var iconVisibilityObservation: NSKeyValueObservation?
     private var isSynchronizingVisibility = false
+    private let presentHiddenPrompt: (HiddenIconPrompt) -> Void
 
     public var isIconVisible: Bool {
         switch spec.iconVisibility {
-        case let .hideable(_, _, store, _):
+        case let .hideable(_, _, _, store, _):
             return store.isMenuBarIconVisible
         case .alwaysVisible:
             return true
@@ -208,12 +217,14 @@ public final class StandardMenuBarAppHost {
         menubarIsPrimaryEntry: Bool = true,
         secondLaunchWindowSeconds: Double = MenuBarReopenPolicy.defaultSecondLaunchWindowSeconds,
         terminationGuard: TerminationGuard = TerminationGuard(),
+        presentHiddenPrompt: ((HiddenIconPrompt) -> Void)? = nil,
         onPrimaryAction: @escaping () -> Void
     ) {
         self.spec = spec
         self.menubarIsPrimaryEntry = menubarIsPrimaryEntry
         self.secondLaunchWindowSeconds = secondLaunchWindowSeconds
         self.terminationGuard = terminationGuard
+        self.presentHiddenPrompt = presentHiddenPrompt ?? Self.defaultPresentHiddenPrompt
         self.readyAt = Date()
 
         // Initialize with empty commands, then bind self-referential hide/quit closures.
@@ -224,7 +235,7 @@ public final class StandardMenuBarAppHost {
 
         let commands = spec.buildCommands(
             onHideIcon: { [weak self] in
-                self?.setIconVisible(false)
+                self?.setIconVisible(false, presentPrompt: true)
             },
             onQuit: { [weak self] in
                 guard let self else { return }
@@ -237,16 +248,22 @@ public final class StandardMenuBarAppHost {
         observeSystemRemovalIfHideable()
     }
 
-    /// Updates menu bar icon visibility. Hiding is always silent (never opens a recovery window).
-    public func setIconVisible(_ visible: Bool) {
+    /// Updates menu bar icon visibility. When transitioning from visible to hidden and `presentPrompt` is `true`,
+    /// presents the app-injected `HiddenIconPrompt` explaining how to reopen the app from Applications and
+    /// restore the menu bar icon.
+    public func setIconVisible(_ visible: Bool, presentPrompt: Bool = true) {
         switch spec.iconVisibility {
-        case let .hideable(_, _, store, onVisibilityChanged):
+        case let .hideable(_, _, prompt, store, onVisibilityChanged):
             guard !isSynchronizingVisibility else { return }
+            let wasVisible = store.isMenuBarIconVisible
             isSynchronizingVisibility = true
-            defer { isSynchronizingVisibility = false }
             store.isMenuBarIconVisible = visible
             statusItemController.isIconVisible = visible
+            isSynchronizingVisibility = false
             onVisibilityChanged?(visible)
+            if wasVisible && !visible && presentPrompt {
+                presentHiddenPrompt(prompt)
+            }
         case .alwaysVisible:
             statusItemController.isIconVisible = true
         }
@@ -304,13 +321,27 @@ public final class StandardMenuBarAppHost {
     public func complianceViolations(
         settingsWindowSlots: Set<StandardMenuSlot>? = nil
     ) -> [StandardMenuCompliance.Violation] {
-        StandardMenuCompliance.validate(
-            snapshot: statusItemController.menuSnapshot(),
+        var snapshot = statusItemController.menuSnapshot()
+        snapshot.hiddenIconPrompt = spec.iconVisibility.hiddenPrompt
+        return StandardMenuCompliance.validate(
+            snapshot: snapshot,
             expectsHideIcon: spec.iconVisibility.allowsHiding,
             expectsLaunchAtLogin: spec.launchAtLogin.isEnabled,
             expectsCheckForUpdates: spec.updates.isEnabled,
             settingsWindowSlots: settingsWindowSlots
         )
+    }
+
+    private static func defaultPresentHiddenPrompt(_ prompt: HiddenIconPrompt) {
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = prompt.title
+            alert.informativeText = prompt.message
+            alert.addButton(withTitle: prompt.confirmTitle)
+            alert.runModal()
+        }
     }
 
     private func applyStoredVisibilityToStatusItem() {
@@ -333,7 +364,7 @@ public final class StandardMenuBarAppHost {
 
     private func handleSystemVisibilityChange(_ newValue: Bool) {
         guard !isSynchronizingVisibility,
-              case let .hideable(_, _, store, onVisibilityChanged) = spec.iconVisibility
+              case let .hideable(_, _, _, store, onVisibilityChanged) = spec.iconVisibility
         else {
             return
         }

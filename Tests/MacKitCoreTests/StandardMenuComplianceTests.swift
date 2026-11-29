@@ -3,7 +3,13 @@ import Testing
 
 @Suite("StandardMenuCompliance")
 struct StandardMenuComplianceTests {
-    @Test("Passes when all five standard slots and window parity are present")
+    private let samplePrompt = HiddenIconPrompt(
+        title: "Menu Bar Icon Hidden",
+        message: "Open the app from Applications to show its window and turn the menu bar icon back on.",
+        confirmTitle: "OK"
+    )
+
+    @Test("Passes when all five standard slots, hidden prompt, and window parity are present")
     func fullHideableCompliancePasses() {
         let snapshot = StandardMenuSnapshot(
             presentSlots: [.openMainWindow, .launchAtLogin, .hideMenuBarIcon, .checkForUpdates, .quit],
@@ -13,7 +19,8 @@ struct StandardMenuComplianceTests {
                 .hideMenuBarIcon: "Hide Menu Bar Icon",
                 .checkForUpdates: "Check for Updates…",
                 .quit: "Quit"
-            ]
+            ],
+            hiddenIconPrompt: samplePrompt
         )
 
         let violations = StandardMenuCompliance.validate(
@@ -22,6 +29,27 @@ struct StandardMenuComplianceTests {
             settingsWindowSlots: [.launchAtLogin, .hideMenuBarIcon, .checkForUpdates, .quit]
         )
         #expect(violations.isEmpty)
+    }
+
+    @Test("Reports missing hidden-icon prompt when hideable")
+    func missingHiddenPromptReported() {
+        let snapshot = StandardMenuSnapshot(
+            presentSlots: [.openMainWindow, .launchAtLogin, .hideMenuBarIcon, .checkForUpdates, .quit],
+            titles: [
+                .openMainWindow: "Open Main Window",
+                .launchAtLogin: "Launch at Login",
+                .hideMenuBarIcon: "Hide Menu Bar Icon",
+                .checkForUpdates: "Check for Updates…",
+                .quit: "Quit"
+            ],
+            hiddenIconPrompt: nil
+        )
+
+        let violations = StandardMenuCompliance.validate(
+            snapshot: snapshot,
+            expectsHideIcon: true
+        )
+        #expect(violations == [.missingHiddenIconPrompt])
     }
 
     @Test("Reports missing hideMenuBarIcon when hideable")
@@ -33,7 +61,8 @@ struct StandardMenuComplianceTests {
                 .launchAtLogin: "Launch at Login",
                 .checkForUpdates: "Check for Updates…",
                 .quit: "Quit"
-            ]
+            ],
+            hiddenIconPrompt: samplePrompt
         )
 
         let violations = StandardMenuCompliance.validate(
@@ -73,7 +102,8 @@ struct StandardMenuComplianceTests {
                 .hideMenuBarIcon: "Hide Menu Bar Icon",
                 .checkForUpdates: "Check for Updates…",
                 .quit: "Quit"
-            ]
+            ],
+            hiddenIconPrompt: samplePrompt
         )
 
         let violations = StandardMenuCompliance.validate(

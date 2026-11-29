@@ -37,6 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             iconVisibility: .hideable(
                 hideTitle: "Hide Menu Bar Icon",
                 eligibility: .backgroundAutomaticUtility,
+                hiddenPrompt: HiddenIconPrompt(
+                    title: "Menu Bar Icon Hidden",
+                    message: "You can reopen MyMenuBarApp from Applications or Spotlight to open its window and turn the menu bar icon back on.",
+                    confirmTitle: "OK"
+                ),
                 store: iconVisibilityStore
             ),
             updates: .enabled(
