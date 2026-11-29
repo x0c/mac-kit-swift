@@ -32,9 +32,9 @@ public final class AccessorySettingsPresenter: NSObject, NSWindowDelegate {
             self.window = window
         }
 
-        session.beginIfAccessory()
-        window?.makeKeyAndOrderFront(nil)
-        window?.orderFrontRegardless()
+        if let window {
+            session.bringWindowToFront(window)
+        }
     }
 
     public func windowWillClose(_ notification: Notification) {

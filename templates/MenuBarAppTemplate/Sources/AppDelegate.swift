@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let launchAtLogin = LaunchAtLoginService()
     let iconVisibilityStore = UserDefaultsMenuBarIconVisibilityStore()
+    private let activationSession = AccessoryActivationSession()
     private(set) var host: StandardMenuBarAppHost?
     private var settingsWindow: NSWindow?
 
@@ -93,8 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.center()
             settingsWindow = window
         }
-        NSApp.activate(ignoringOtherApps: true)
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        if let settingsWindow {
+            activationSession.bringWindowToFront(settingsWindow)
+        }
     }
 
     func checkForUpdates() {

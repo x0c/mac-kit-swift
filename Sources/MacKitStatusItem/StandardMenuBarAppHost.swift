@@ -119,6 +119,7 @@ public struct StandardStatusMenuSpec {
 
     /// Builds the canonical ordered menu commands with semantic `StandardMenuSlot` tags.
     public func buildCommands(
+        onOpenMainWindow: (() -> Void)? = nil,
         onHideIcon: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) -> [StatusItemCommand] {
@@ -133,7 +134,7 @@ public struct StandardStatusMenuSpec {
             StatusItemCommand(
                 title: openMainWindowTitle,
                 standardSlot: .openMainWindow,
-                action: openMainWindow
+                action: onOpenMainWindow ?? openMainWindow
             )
         )
 
@@ -234,6 +235,11 @@ public final class StandardMenuBarAppHost {
         )
 
         let commands = spec.buildCommands(
+            onOpenMainWindow: {
+                DispatchQueue.main.async {
+                    spec.openMainWindow()
+                }
+            },
             onHideIcon: { [weak self] in
                 self?.setIconVisible(false, presentPrompt: true)
             },
@@ -334,7 +340,8 @@ public final class StandardMenuBarAppHost {
 
     private static func defaultPresentHiddenPrompt(_ prompt: HiddenIconPrompt) {
         DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            NSApp.activate()
             let alert = NSAlert()
             alert.alertStyle = .informational
             alert.messageText = prompt.title
