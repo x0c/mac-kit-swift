@@ -33,11 +33,17 @@ Then link one or more products, for example `MacKitLaunchAtLogin` and `MacKitLif
 
 ## Prevent repeated actions
 
-`MacKitTiming` is available in the repository source; use a package version that includes this product. Link `MacKitTiming` and keep one `ActionGate` in the model that owns the action. A draft or other intent needs a stable key shared by its Return, button, and accessibility routes; a new intent gets a new key, even if the text is identical. Keep the old key when clearing the editor after submission, and replace it only when the user starts a new draft.
+`MacKitTiming` is available in the repository source but is not yet included in a tagged release. To evaluate it now, replace the package declaration above with the verified source revision below. Production consumers that require tagged dependencies should wait for a release containing this product.
 
 ```swift
-import MacKitTiming
+.package(url: "https://github.com/x0c/mac-kit-swift", revision: "6f3b6ef925d97f18a531ffff5423ba7d7f168d7e")
+```
+
+Link `MacKitTiming` and keep one `ActionGate` in the model that owns the action. A draft or other intent needs a stable key shared by its Return, button, and accessibility routes; a new intent gets a new key, even if the text is identical. Keep the old key when clearing the editor after submission, and replace it only when the user starts a new draft.
+
+```swift
 import Foundation
+import MacKitTiming
 
 @MainActor
 final class Sender {

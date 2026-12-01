@@ -33,11 +33,17 @@
 
 ## 防止重复操作
 
-`MacKitTiming` 已包含在仓库源码中，使用时请选择包含该产物的包版本。链接 `MacKitTiming`，在负责操作的模型中持有一个 `ActionGate`。同一草稿或其他操作意图的回车、按钮和辅助功能入口共用一个稳定的标识；新意图使用新标识，即使正文相同也不例外。发送后清空输入框时保留原标识，用户开始新草稿时再换标识。
+`MacKitTiming` 已包含在仓库源码中，但尚未包含在带版本标签的发布中。如需现在试用，请将上方包声明替换为以下已验证的源码提交。生产项目如要求使用版本标签，应等待包含该产物的发布。
 
 ```swift
-import MacKitTiming
+.package(url: "https://github.com/x0c/mac-kit-swift", revision: "6f3b6ef925d97f18a531ffff5423ba7d7f168d7e")
+```
+
+链接 `MacKitTiming`，在负责操作的模型中持有一个 `ActionGate`。同一草稿或其他操作意图的回车、按钮和辅助功能入口共用一个稳定的标识；新意图使用新标识，即使正文相同也不例外。发送后清空输入框时保留原标识，用户开始新草稿时再换标识。
+
+```swift
 import Foundation
+import MacKitTiming
 
 @MainActor
 final class Sender {
