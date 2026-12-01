@@ -28,6 +28,35 @@
 | `MacKitSettingsWindow` | 无程序坞图标的应用打开设置窗 |
 | `MacKitUpdater` | Sparkle「检查更新」。没有公开更新源就不要引用这一项 |
 | `MacKitGlass` | 通透玻璃外观挂法（不带任何颜色） |
+| `MacKitPermissions` | 系统权限检查和授权引导 |
+| `MacKitTiming` | 防止操作被意外重复触发，首次操作立即执行 |
+
+## 防止重复操作
+
+`MacKitTiming` 已包含在仓库源码中，使用时请选择包含该产物的包版本。链接 `MacKitTiming`，在负责操作的模型中持有一个 `ActionGate`。同一草稿或其他操作意图的回车、按钮和辅助功能入口共用一个稳定的标识；新意图使用新标识，即使正文相同也不例外。发送后清空输入框时保留原标识，用户开始新草稿时再换标识。
+
+```swift
+import MacKitTiming
+import Foundation
+
+@MainActor
+final class Sender {
+    private let gate = ActionGate<UUID>()
+
+    func send(intent: UUID, deliver: @escaping @MainActor () async -> ActionOutcome) {
+        // 创建任务前先占用意图，避免多个输入入口竞争。
+        guard let claim = gate.begin(intent) else { return }
+        Task {
+            let result = await deliver()
+            gate.finish(claim, outcome: result)
+        }
+    }
+}
+```
+
+首次操作立即执行；同一标识在执行期间，以及从首次接受起 400 毫秒内不会重复执行。不同标识互不影响。可用 `ActionGate(repeatInterval:)` 设置非负间隔，设为零时仅防止执行中的重复操作。只有**确认没有产生副作用**时才使用 `.failed` 或 `.cancelled`，这两种结果会立即允许重试；网络结果不确定时，按原操作的恢复和幂等机制处理。该能力不保证网络请求恰好执行一次，也不会自动拦截控件或改变键盘和输入法行为。
+
+同步操作可用 `gate.perform(intent) { ... }` 包住；抛出错误会释放占用，因此仅在错误能保证没有副作用时使用。若闭包只是启动异步任务，应按上例使用 `begin` 和 `finish`，让保护覆盖实际执行过程。
 
 架构与禁止纳入的范围见 [AGENTS.md](AGENTS.md)。
 

@@ -16,7 +16,8 @@ let package = Package(
         .library(name: "MacKitSettingsWindow", targets: ["MacKitSettingsWindow"]),
         .library(name: "MacKitUpdater", targets: ["MacKitUpdater"]),
         .library(name: "MacKitGlass", targets: ["MacKitGlass"]),
-        .library(name: "MacKitPermissions", targets: ["MacKitPermissions"])
+        .library(name: "MacKitPermissions", targets: ["MacKitPermissions"]),
+        .library(name: "MacKitTiming", targets: ["MacKitTiming"])
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.2")
@@ -36,6 +37,7 @@ let package = Package(
             ]
         ),
         .target(name: "MacKitGlass"),
+        .target(name: "MacKitTiming"),
         .target(
             name: "MacKitPermissions",
             resources: [
@@ -46,6 +48,7 @@ let package = Package(
         .testTarget(name: "MacKitLifecycleTests", dependencies: ["MacKitLifecycle"]),
         .testTarget(name: "MacKitStatusItemTests", dependencies: ["MacKitCore", "MacKitLifecycle", "MacKitStatusItem"]),
         .testTarget(name: "MacKitUpdaterTests", dependencies: ["MacKitUpdater"]),
-        .testTarget(name: "MacKitPermissionsTests", dependencies: ["MacKitPermissions"])
+        .testTarget(name: "MacKitPermissionsTests", dependencies: ["MacKitPermissions"]),
+        .testTarget(name: "MacKitTimingTests", dependencies: ["MacKitTiming"])
     ]
 )

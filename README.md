@@ -28,6 +28,35 @@ Then link one or more products, for example `MacKitLaunchAtLogin` and `MacKitLif
 | `MacKitSettingsWindow` | Accessory apps that open a settings window |
 | `MacKitUpdater` | Sparkle “Check for Updates…”. Skip this product if you have no public feed |
 | `MacKitGlass` | Clear liquid glass appearance hook (no colors bundled) |
+| `MacKitPermissions` | System permission checks and onboarding |
+| `MacKitTiming` | Prevent accidental repeated actions without delaying the first activation |
+
+## Prevent repeated actions
+
+`MacKitTiming` is available in the repository source; use a package version that includes this product. Link `MacKitTiming` and keep one `ActionGate` in the model that owns the action. A draft or other intent needs a stable key shared by its Return, button, and accessibility routes; a new intent gets a new key, even if the text is identical. Keep the old key when clearing the editor after submission, and replace it only when the user starts a new draft.
+
+```swift
+import MacKitTiming
+import Foundation
+
+@MainActor
+final class Sender {
+    private let gate = ActionGate<UUID>()
+
+    func send(intent: UUID, deliver: @escaping @MainActor () async -> ActionOutcome) {
+        // Claim before creating the task so two input routes cannot race.
+        guard let claim = gate.begin(intent) else { return }
+        Task {
+            let result = await deliver()
+            gate.finish(claim, outcome: result)
+        }
+    }
+}
+```
+
+The first call is immediate. The same key is blocked while its action is in flight and for 400 ms from acceptance; a different key remains independent. Create `ActionGate(repeatInterval:)` to set another nonnegative interval, or use zero for in-flight exclusion alone. `.failed` and `.cancelled` release the claim immediately **only when the action is known to have had no side effect**; handle uncertain network results with the operation's existing recovery and idempotency policy. The gate does not provide exactly-once delivery, automatically intercept controls, or change keyboard and IME behavior.
+
+For a synchronous operation, `gate.perform(intent) { ... }` claims and finishes around the closure. A thrown error releases the claim, so use this convenience only when an error guarantees no side effect. Do not use it for a closure that merely starts a task; use `begin` and `finish` as above so the claim covers the actual asynchronous work.
 
 Architecture and what must not go into this package: see the in-tree [AGENTS.md](AGENTS.md). Cross-product design lives with SharedPlatform docs on the maintainer machine.
 
