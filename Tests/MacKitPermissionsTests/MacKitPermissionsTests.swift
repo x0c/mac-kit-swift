@@ -239,6 +239,41 @@ struct PermissionGuideCoordinatorTests {
         #expect(dismissCount == 1)
     }
 
+    @Test("Polling advances to a microphone request after suspending the guide")
+    func pollingAdvanceSurvivesMonitoringCancellation() async throws {
+        let box = MutablePermissionBox([.inputMonitoring: .denied, .microphone: .notDetermined])
+        let microphone = ControlledMicrophoneRequest()
+        defer { microphone.resolve(false) }
+        let (completed, completion) = AsyncStream<Void>.makeStream()
+        var activeCoordinator: PermissionGuideCoordinator?
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.inputMonitoring, .microphone],
+            pollInterval: .milliseconds(10),
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { _ in Issue.record("Unexpected Settings open"); return true },
+            requestHandler: { _ in false },
+            requestMicrophoneAuthorization: { await microphone.request() },
+            onSystemPromptStateChange: { pending in
+                if pending { activeCoordinator?.stopMonitoring() }
+            },
+            onAllGranted: { completion.yield(()) }
+        )
+        activeCoordinator = coordinator
+        defer {
+            coordinator.stopMonitoring()
+            activeCoordinator = nil
+        }
+
+        coordinator.startMonitoring()
+        box.statuses[.inputMonitoring] = .granted
+        try await waitForEvent(microphone.started)
+        #expect(coordinator.isAwaitingSystemPrompt)
+        box.statuses[.microphone] = .granted
+        microphone.resolve(true)
+        try await waitForEvent(completed)
+        #expect(coordinator.isFinished)
+    }
+
     @Test("First microphone request waits for denial before offering Settings")
     func firstMicrophoneDenialKeepsSettingsClosedUntilUserAction() async throws {
         let box = MutablePermissionBox([.microphone: .notDetermined])
