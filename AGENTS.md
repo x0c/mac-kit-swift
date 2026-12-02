@@ -18,6 +18,7 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 
 ## 文档导航
 
+- [docs/SHARED_MODULE_MIGRATION_PLAN.md](~/Codes/SharedPlatform/docs/SHARED_MODULE_MIGRATION_PLAN.md)：当前共享模块迁移执行计划；剩余消费者、优先级、未提交工作保护、CI/部署阻塞、分步验收证据与明确不做的范围。开始下一轮迁移或评估“还有什么没做”前必读。
 - [docs/UNIFIED_COMPONENT_STANDARDS.md](~/Codes/SharedPlatform/docs/UNIFIED_COMPONENT_STANDARDS.md)：新增、评审或迁移任一跨产品公共组件，或排查共享模块 CI / Docker 构建前必读；统一配置、鉴权、健康检查、错误、重试、发布和迁移口径。
 - [docs/GO_EVENTS_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/GO_EVENTS_ARCHITECTURE.md): Materialized events, Kafka/Avro/Schema Registry boundaries, product-owned consumer commits, downstream completion evidence, and replay verification.
 - [docs/GO_DEDUP_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/GO_DEDUP_ARCHITECTURE.md)：新增、评审或迁移文本/图像去重指纹、本地整理 CLI 前必读。
@@ -31,7 +32,7 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 - [../_standards/workspace-docs/swift-docs/offline-first-sync.md](~/Codes/_standards/workspace-docs/swift-docs/offline-first-sync.md)：给共享客户端包增补离线队列能力、或评估下游应用是否该接入队列骨架前必读。**关键裁定**：当前骨架只有「顺序重放 + 失败即抛」，接入前必须先补失败分级、退避与终态判定，否则下游接入即能力倒退。
 - [docs/SWIFT_LOCATIONKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_LOCATIONKIT_ARCHITECTURE.md)：新增、评审或迁移 Apple 客户端位置变化检测、圆形地理围栏、授权阶梯、坐标转换、历史轨迹聚类、柔性日期解析前必读。
 - [docs/SWIFT_MACKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_MACKIT_ARCHITECTURE.md)：新建、抽取、接入、评审、排查或接手真机验收 macOS 共享基础能力（开机自启、菜单栏生命周期、藏图标后的找回、浮层点外面关、更新检查、发版脚本、新应用模板），或评估某段应用代码该不该迁进公共库前**必读**。不读会把登录网络包和菜单栏生命周期混成一包、做成必须全套接入的基类、把配色圆角抽成跨产品组件库，或把第一批已接源码当成还没做而重做骨架。
-- [go-authkit/AGENTS.md](~/Codes/SharedPlatform/go-authkit/AGENTS.md)：**统一用户身份鉴权库（唯一权威实现）**；新增/评审/排查任何服务的登录鉴权、JWT 校验、`X-User-Id` 信任前必读。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-authkit.git`
+- [go-authkit/AGENTS.md](~/Codes/SharedPlatform/go-authkit/AGENTS.md)：**统一用户身份鉴权库（唯一权威实现）**；新增/评审/排查任何服务的登录鉴权、JWT 校验、`X-User-Id` 信任，或 Sign in with Apple 服务端授权码换取/令牌撤销（子包 `appleauth`）前必读。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-authkit.git`
 - [go-events/](~/Codes/SharedPlatform/go-events/)：Go 事件链路库；迁移 JotBox 事件生产、Kafka/Avro/Schema Registry 编解码和消费端解析时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-events.git`
 - [go-dedup/](~/Codes/SharedPlatform/go-dedup/)：文本+图像去重指纹 SDK 与本地整理 CLI；迁移上传去重、agent 整理相册/文档时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-dedup.git`
 - [go-llmclient/](~/Codes/SharedPlatform/go-llmclient/)：Go 大模型网关客户端：`/chat/completions`、JSON 模式与 `/systemone` 决策。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-llmclient.git`
