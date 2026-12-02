@@ -8,9 +8,12 @@
 
 "guide.drag.instruction" = "将 %@ 拖入系统设置的「%@」列表中，并开启开关。";
 "guide.toggle.instruction" = "打开系统设置，为 %2$@ 开启「%1$@」权限开关。";
+"guide.localNetwork.instruction" = "如果本地网络访问被阻止，请在系统设置中检查权限，再重新尝试该功能。";
 "guide.drag.hint" = "拖入系统设置";
 "guide.button.openSettings" = "打开系统设置";
 "guide.button.revealInFinder" = "在访达中显示";
 "guide.button.close" = "关闭";
+"guide.button.tryAgain" = "重试";
+"guide.button.continue" = "继续";
 "guide.step.progress" = "第 %d / %d 步";
 "guide.status.granted" = "已授权";

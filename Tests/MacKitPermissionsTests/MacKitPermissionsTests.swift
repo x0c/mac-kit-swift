@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 @testable import MacKitPermissions
@@ -385,5 +386,370 @@ struct PermissionGuideCoordinatorTests {
         #expect(coordinator.allGranted)
         #expect(coordinator.isFinished)
         #expect(coordinator.grantedCount == 2)
+    }
+
+    @Test("An unknown Local Network status requires manual verification and never opens Settings automatically")
+    func localNetworkUnknownRequiresManualVerification() {
+        let box = MutablePermissionBox([.localNetwork: .unknown])
+        var openedSettings: [MacPermission] = []
+        var requests: [MacPermission] = []
+        var completionCount = 0
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.localNetwork],
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { openedSettings.append($0); return true },
+            requestHandler: { requests.append($0); return false },
+            onAllGranted: { completionCount += 1 }
+        )
+
+        #expect(coordinator.isLocalNetworkUnverifiable)
+        #expect(coordinator.canRetryUnverifiable)
+        #expect(!coordinator.hasRetryHandler)
+        #expect(!coordinator.allGranted)
+        #expect(!coordinator.isFinished)
+        #expect(!coordinator.startInitialPermission())
+        #expect(openedSettings.isEmpty)
+        #expect(requests.isEmpty)
+        #expect(!coordinator.continueToNextVerifiablePermission())
+
+        coordinator.refreshStatuses()
+        #expect(coordinator.isLocalNetworkUnverifiable)
+        #expect(openedSettings.isEmpty)
+        #expect(requests.isEmpty)
+        #expect(completionCount == 0)
+    }
+
+    @Test("A multi-permission guide handles verifiable permissions before an unknown Local Network step")
+    func multiPermissionPrefersVerifiableStepsBeforeUnknownLocalNetwork() {
+        let box = MutablePermissionBox([
+            .localNetwork: .unknown,
+            .accessibility: .denied
+        ])
+        var openedSettings: [MacPermission] = []
+        var completionCount = 0
+        var dismissCount = 0
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.localNetwork, .accessibility],
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { openedSettings.append($0); return true },
+            requestHandler: { _ in false },
+            onAllGranted: { completionCount += 1 },
+            onRequestDismiss: { dismissCount += 1 }
+        )
+
+        #expect(coordinator.currentPermission == .accessibility)
+        #expect(!coordinator.isLocalNetworkUnverifiable)
+        #expect(!coordinator.startInitialPermission())
+        #expect(openedSettings == [.accessibility])
+
+        box.statuses[.accessibility] = .granted
+        coordinator.refreshStatuses()
+        #expect(coordinator.currentPermission == .localNetwork)
+        #expect(coordinator.isLocalNetworkUnverifiable)
+        #expect(coordinator.canRetryUnverifiable)
+        #expect(openedSettings == [.accessibility])
+        #expect(!coordinator.allGranted)
+        #expect(completionCount == 0)
+        #expect(dismissCount == 0)
+    }
+
+    @Test("Switching away from unknown Local Network keeps it pending and returns after others are granted")
+    func switchingAwayKeepsLocalNetworkPending() {
+        let box = MutablePermissionBox([
+            .localNetwork: .unknown,
+            .accessibility: .denied
+        ])
+        var openedSettings: [MacPermission] = []
+        var completionCount = 0
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.localNetwork, .accessibility],
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { openedSettings.append($0); return true },
+            requestHandler: { _ in false },
+            onAllGranted: { completionCount += 1 }
+        )
+
+        #expect(coordinator.currentPermission == .accessibility)
+        coordinator.selectPermission(at: 0, openSettings: false)
+        #expect(coordinator.currentPermission == .localNetwork)
+        #expect(coordinator.isLocalNetworkUnverifiable)
+
+        #expect(coordinator.continueToNextVerifiablePermission(openSettings: false))
+        #expect(coordinator.currentPermission == .accessibility)
+        #expect(coordinator.statuses[.localNetwork] == .unknown)
+        #expect(!coordinator.allGranted)
+
+        box.statuses[.accessibility] = .granted
+        coordinator.refreshStatuses()
+        #expect(coordinator.currentPermission == .localNetwork)
+        #expect(coordinator.isLocalNetworkUnverifiable)
+        #expect(!coordinator.allGranted)
+        #expect(completionCount == 0)
+        #expect(openedSettings.isEmpty)
+    }
+
+    @Test("Existing coordinator trailing closure still dismisses")
+    func existingCoordinatorTrailingClosureStillDismisses() {
+        var events: [String] = []
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.localNetwork],
+            statusProvider: { _ in .unknown },
+            requestMicrophoneAuthorization: { false },
+            onSystemPromptStateChange: { _ in },
+            onAllGranted: {}
+        ) {
+            events.append("dismiss")
+        }
+
+        coordinator.requestDismiss()
+        #expect(events == ["dismiss"])
+    }
+
+    @Test("Manual Local Network retry dismisses before retrying and never reports success")
+    func manualLocalNetworkRetryDismissesBeforeRetrying() {
+        let box = MutablePermissionBox([.localNetwork: .unknown])
+        var events: [String] = []
+        var coordinator: PermissionGuideCoordinator?
+        let guide = PermissionGuideCoordinator(
+            permissions: [.localNetwork],
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { _ in Issue.record("Unexpected Settings open"); return true },
+            requestHandler: { _ in Issue.record("Unexpected permission request"); return false },
+            localNetworkRecovery: LocalNetworkRecovery(retry: {
+                events.append("retry")
+                _ = coordinator?.retryUnverifiablePermission()
+            }),
+            onAllGranted: { events.append("granted") },
+            onRequestDismiss: { events.append("dismissed") }
+        )
+        coordinator = guide
+
+        #expect(guide.hasRetryHandler)
+        #expect(guide.retryUnverifiablePermission())
+        #expect(events == ["dismissed", "retry"])
+        #expect(!guide.allGranted)
+        #expect(!guide.isFinished)
+        #expect(!guide.canRetryUnverifiable)
+        #expect(!guide.retryUnverifiablePermission())
+        #expect(events == ["dismissed", "retry"])
+    }
+
+    @Test("Manual retry is unavailable until every other permission is granted")
+    func manualRetryRequiresOtherPermissionsGranted() {
+        let box = MutablePermissionBox([
+            .localNetwork: .unknown,
+            .accessibility: .denied
+        ])
+        var dismissCount = 0
+        var retryCount = 0
+        var grantedCount = 0
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.localNetwork, .accessibility],
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { _ in true },
+            requestHandler: { _ in false },
+            localNetworkRecovery: LocalNetworkRecovery(retry: { retryCount += 1 }),
+            onAllGranted: { grantedCount += 1 },
+            onRequestDismiss: { dismissCount += 1 }
+        )
+
+        coordinator.selectPermission(at: 0, openSettings: false)
+        #expect(!coordinator.canRetryUnverifiable)
+        #expect(!coordinator.retryUnverifiablePermission())
+        #expect(dismissCount == 0)
+        #expect(retryCount == 0)
+
+        box.statuses[.accessibility] = .granted
+        coordinator.refreshStatuses()
+        #expect(coordinator.currentPermission == .localNetwork)
+        #expect(coordinator.canRetryUnverifiable)
+        #expect(coordinator.retryUnverifiablePermission())
+        #expect(dismissCount == 1)
+        #expect(retryCount == 1)
+        #expect(grantedCount == 0)
+    }
+
+    @Test("Retry without a host callback still dismisses without reporting success")
+    func retryWithoutHostCallbackStillDismisses() {
+        let box = MutablePermissionBox([.localNetwork: .unknown])
+        var dismissCount = 0
+        var grantedCount = 0
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.localNetwork],
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { _ in true },
+            requestHandler: { _ in false },
+            onAllGranted: { grantedCount += 1 },
+            onRequestDismiss: { dismissCount += 1 }
+        )
+
+        #expect(coordinator.retryUnverifiablePermission())
+        #expect(dismissCount == 1)
+        #expect(grantedCount == 0)
+        #expect(!coordinator.isFinished)
+    }
+
+    @Test("User cancellation dismisses without retrying")
+    func userCancellationNeverRetries() {
+        let box = MutablePermissionBox([.localNetwork: .unknown])
+        var dismissCount = 0
+        var retryCount = 0
+        var grantedCount = 0
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.localNetwork],
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { _ in true },
+            requestHandler: { _ in false },
+            localNetworkRecovery: LocalNetworkRecovery(retry: { retryCount += 1 }),
+            onAllGranted: { grantedCount += 1 },
+            onRequestDismiss: { dismissCount += 1 }
+        )
+
+        coordinator.requestDismiss()
+        #expect(dismissCount == 1)
+        #expect(retryCount == 0)
+        #expect(grantedCount == 0)
+        #expect(!coordinator.retryUnverifiablePermission())
+        #expect(dismissCount == 1)
+        #expect(retryCount == 0)
+    }
+
+    @Test("Coordinator recovery overrides only the Local Network status")
+    func coordinatorRecoveryOverridesOnlyLocalNetwork() {
+        let box = MutablePermissionBox([
+            .localNetwork: .denied,
+            .accessibility: .denied
+        ])
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.localNetwork, .accessibility],
+            statusProvider: { box.status(for: $0) },
+            localNetworkRecovery: LocalNetworkRecovery(status: { .granted })
+        )
+
+        #expect(coordinator.statuses[.localNetwork] == .granted)
+        #expect(coordinator.statuses[.accessibility] == .denied)
+        #expect(!coordinator.allGranted)
+    }
+
+    @Test("Local Network completes only after the host provider reports a verified grant")
+    func localNetworkCompletesOnlyAfterVerifiedGrant() {
+        let box = MutablePermissionBox([.localNetwork: .unknown])
+        var grantedCount = 0
+        var dismissCount = 0
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.localNetwork],
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { _ in true },
+            requestHandler: { _ in false },
+            onAllGranted: { grantedCount += 1 },
+            onRequestDismiss: { dismissCount += 1 }
+        )
+
+        #expect(!coordinator.allGranted)
+        #expect(coordinator.isLocalNetworkUnverifiable)
+        coordinator.refreshStatuses()
+        #expect(grantedCount == 0)
+        #expect(!coordinator.isFinished)
+
+        box.statuses[.localNetwork] = .granted
+        coordinator.refreshStatuses()
+        #expect(coordinator.allGranted)
+        #expect(coordinator.isFinished)
+        #expect(grantedCount == 1)
+        #expect(dismissCount == 1)
+    }
+}
+
+@Suite("MacPermissionGuide")
+@MainActor
+struct MacPermissionGuideTests {
+    @Test("Existing trailing closures still receive verified completion")
+    func existingTrailingClosuresReceiveCompletion() {
+        _ = NSApplication.shared
+        let guide = MacPermissionGuide()
+        defer { guide.dismiss() }
+        var events: [String] = []
+
+        guide.present(for: [], openSettings: false) {
+            events.append("present-granted")
+        }
+        guide.ensure(
+            .localNetwork,
+            openSettings: false,
+            localNetworkRecovery: LocalNetworkRecovery(status: { .granted })
+        ) {
+            events.append("ensure-granted")
+        }
+
+        #expect(events == ["present-granted", "ensure-granted"])
+    }
+
+    @Test("ensure forwards the host status provider and completes without presenting")
+    func ensureForwardsStatusProvider() {
+        _ = NSApplication.shared
+        let guide = MacPermissionGuide()
+        defer { guide.dismiss() }
+        var grantedCount = 0
+
+        guide.ensure(
+            .localNetwork,
+            openSettings: false,
+            localNetworkRecovery: LocalNetworkRecovery(status: { .granted }),
+            onGranted: { grantedCount += 1 }
+        )
+
+        #expect(grantedCount == 1)
+        #expect(guide.activeCoordinator == nil)
+    }
+
+    @Test("A superseded guide cannot dismiss the guide that replaced it")
+    func supersededGuideCannotDismissReplacement() {
+        _ = NSApplication.shared
+        let guide = MacPermissionGuide()
+        defer { guide.dismiss() }
+        let box = MutablePermissionBox([.localNetwork: .unknown])
+        var retryCount = 0
+        var firstGrantedCount = 0
+
+        guide.present(
+            for: [.localNetwork],
+            openSettings: false,
+            localNetworkRecovery: LocalNetworkRecovery(
+                status: { box.status(for: .localNetwork) },
+                retry: {
+                    retryCount += 1
+                    guide.present(
+                        for: [.localNetwork],
+                        openSettings: false,
+                        localNetworkRecovery: LocalNetworkRecovery(status: { box.status(for: .localNetwork) })
+                    )
+                }
+            ),
+            onAllGranted: { firstGrantedCount += 1 }
+        )
+
+        guard let first = guide.activeCoordinator else {
+            Issue.record("Expected a presented guide")
+            return
+        }
+        #expect(first.isLocalNetworkUnverifiable)
+        #expect(first.retryUnverifiablePermission())
+        #expect(retryCount == 1)
+
+        guard let replacement = guide.activeCoordinator else {
+            Issue.record("Expected the retry to present a replacement guide")
+            return
+        }
+        #expect(replacement !== first)
+        #expect(replacement.isLocalNetworkUnverifiable)
+
+        first.requestDismiss()
+        #expect(guide.activeCoordinator === replacement)
+        #expect(replacement.isLocalNetworkUnverifiable)
+
+        box.statuses[.localNetwork] = .granted
+        first.refreshStatuses()
+        #expect(firstGrantedCount == 0)
+        #expect(guide.activeCoordinator === replacement)
     }
 }

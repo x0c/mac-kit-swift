@@ -35,8 +35,11 @@ public final class PermissionGuideCoordinator {
     private let onSystemPromptStateChange: (@MainActor (Bool) -> Void)?
     private let onAllGranted: (@MainActor () -> Void)?
     private let onRequestDismiss: (@MainActor () -> Void)?
+    private let onRetry: (@MainActor () -> Void)?
 
     private var didInvokeAllGranted = false
+    private var isStopped = false
+    private var didRequestRetry = false
     private var pollingTask: Task<Void, Never>?
     @ObservationIgnored private var microphoneRequestTask: Task<Void, Never>?
     @ObservationIgnored private var microphoneRequestGeneration: UInt64 = 0
@@ -53,6 +56,7 @@ public final class PermissionGuideCoordinator {
         requestMicrophoneAuthorization: @escaping @MainActor () async -> Bool = {
             await AVCaptureDevice.requestAccess(for: .audio)
         },
+        localNetworkRecovery: LocalNetworkRecovery? = nil,
         onSystemPromptStateChange: (@MainActor (Bool) -> Void)? = nil,
         onAllGranted: (@MainActor () -> Void)? = nil,
         onRequestDismiss: (@MainActor () -> Void)? = nil
@@ -63,12 +67,19 @@ public final class PermissionGuideCoordinator {
         self.appBundleURL = appBundleURL
         self.autoOpenSettingsOnAdvance = autoOpenSettingsOnAdvance
         self.pollInterval = pollInterval
-        self.statusProvider = statusProvider
+        let localNetworkStatus = localNetworkRecovery?.status
+        self.statusProvider = { permission in
+            if permission == .localNetwork, let localNetworkStatus {
+                return localNetworkStatus()
+            }
+            return statusProvider(permission)
+        }
         self.openSettingsHandler = openSettingsHandler
         self.requestHandler = requestHandler
         self.requestMicrophoneAuthorization = requestMicrophoneAuthorization
         self.onSystemPromptStateChange = onSystemPromptStateChange
         self.onAllGranted = onAllGranted
+        self.onRetry = localNetworkRecovery?.retry
         self.onRequestDismiss = onRequestDismiss
 
         evaluateInitialState()
@@ -90,9 +101,30 @@ public final class PermissionGuideCoordinator {
         permissions.allSatisfy { statuses[$0]?.isGranted == true }
     }
 
+    /// `true` when the current step is Local Network and its status is `.unknown`.
+    ///
+    /// macOS has no general Local Network authorization query (Apple TN3179). This state is
+    /// neither granted nor denied; the host must verify access by retrying its own operation.
+    public var isLocalNetworkUnverifiable: Bool {
+        currentPermission == .localNetwork && statuses[.localNetwork] == .unknown
+    }
+
+    /// `true` when the person can hand an unverifiable Local Network step back to the host.
+    ///
+    /// Every other requested permission must be truly granted, so an unknown Local Network status
+    /// cannot hide a permission that still needs action or produce a false all-granted result.
+    public var canRetryUnverifiable: Bool {
+        guard !isFinished, !isAwaitingSystemPrompt, !isStopped, !didRequestRetry else { return false }
+        guard isLocalNetworkUnverifiable else { return false }
+        return permissions.allSatisfy { $0 == .localNetwork || statuses[$0]?.isGranted == true }
+    }
+
+    /// Only offer an in-panel retry when the host can actually perform the action.
+    var hasRetryHandler: Bool { onRetry != nil }
+
     /// Re-evaluates all permission statuses, advances past granted items, and completes when all are granted.
     public func refreshStatuses() {
-        guard !isFinished, !isAwaitingSystemPrompt else { return }
+        guard !isFinished, !isAwaitingSystemPrompt, !isStopped else { return }
 
         let previousIndex = currentIndex
         for permission in permissions {
@@ -104,17 +136,15 @@ public final class PermissionGuideCoordinator {
             return
         }
 
-        if let current = currentPermission, statuses[current]?.isGranted == true {
-            if let nextIndex = firstUngrantedIndex(startingAfter: currentIndex)
-                ?? firstUngrantedIndex(startingAt: 0)
+        if let current = currentPermission, statuses[current]?.isGranted == true,
+           let nextIndex = nextStepIndex(startingAt: currentIndex + 1)
+        {
+            currentIndex = nextIndex
+            if autoOpenSettingsOnAdvance,
+               currentIndex != previousIndex,
+               let nextPermission = currentPermission
             {
-                currentIndex = nextIndex
-                if autoOpenSettingsOnAdvance,
-                   currentIndex != previousIndex,
-                   let nextPermission = currentPermission
-                {
-                    _ = requestAndOpenSettings(for: nextPermission)
-                }
+                _ = requestAndOpenSettings(for: nextPermission)
             }
         }
     }
@@ -128,7 +158,7 @@ public final class PermissionGuideCoordinator {
 
     /// Selects a specific permission step.
     public func selectPermission(at index: Int, openSettings: Bool = true) {
-        guard !isAwaitingSystemPrompt, permissions.indices.contains(index) else { return }
+        guard !isStopped, !isAwaitingSystemPrompt, permissions.indices.contains(index) else { return }
         currentIndex = index
         if openSettings, let permission = currentPermission {
             if permission == .microphone, statusProvider(permission) == .notDetermined {
@@ -139,9 +169,49 @@ public final class PermissionGuideCoordinator {
         }
     }
 
+    /// Moves from the current step to the next ungranted, verifiable permission.
+    ///
+    /// An unknown Local Network step is skipped because the system may not list the app before a
+    /// real local-network operation. This method only changes the selected step; it never changes
+    /// a status and never marks Local Network as granted.
+    @discardableResult
+    public func continueToNextVerifiablePermission(openSettings: Bool = true) -> Bool {
+        guard !isStopped, !isFinished, !isAwaitingSystemPrompt, permissions.count > 1 else {
+            return false
+        }
+
+        let order = Array((currentIndex + 1)..<permissions.count) + Array(0..<currentIndex)
+        guard let target = order.first(where: { index in
+            let permission = permissions[index]
+            return statuses[permission]?.isGranted != true && !isUnverifiable(permission)
+        }) else {
+            return false
+        }
+
+        selectPermission(at: target, openSettings: openSettings)
+        return true
+    }
+
+    /// Hands an unverifiable Local Network step back to the host to re-run its product operation.
+    ///
+    /// The guide stops polling, cancels pending system-prompt work, and dismisses its panel before
+    /// invoking `onRetry`, so a guide presented by the retry cannot be closed by this one. This
+    /// method never reports all permissions granted and never changes the Local Network status.
+    @discardableResult
+    public func retryUnverifiablePermission() -> Bool {
+        guard canRetryUnverifiable else { return false }
+        didRequestRetry = true
+        isStopped = true
+        cancelPendingRequest()
+        stopMonitoring()
+        onRequestDismiss?()
+        onRetry?()
+        return true
+    }
+
     /// Opens System Settings for the current permission (and triggers native prompt if applicable).
     public func openCurrentSettings(requestFirst: Bool = false) {
-        guard !isAwaitingSystemPrompt, let permission = currentPermission else { return }
+        guard !isStopped, !isAwaitingSystemPrompt, let permission = currentPermission else { return }
         if permission == .microphone, statusProvider(permission) == .notDetermined {
             beginMicrophoneRequest()
             return
@@ -159,6 +229,7 @@ public final class PermissionGuideCoordinator {
 
     /// Requests closing the guide window.
     public func requestDismiss() {
+        isStopped = true
         cancelPendingRequest()
         stopMonitoring()
         onRequestDismiss?()
@@ -166,7 +237,7 @@ public final class PermissionGuideCoordinator {
 
     /// Starts periodic background polling for permission grants.
     public func startMonitoring() {
-        guard pollingTask == nil, !isFinished, !isAwaitingSystemPrompt else { return }
+        guard pollingTask == nil, !isFinished, !isAwaitingSystemPrompt, !isStopped else { return }
         let interval = pollInterval
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -189,6 +260,7 @@ public final class PermissionGuideCoordinator {
 
     /// Invalidates late system responses after the guide is dismissed or replaced.
     func cancelPendingRequest() {
+        isStopped = true
         microphoneRequestGeneration &+= 1
         microphoneRequestTask?.cancel()
         microphoneRequestTask = nil
@@ -196,6 +268,9 @@ public final class PermissionGuideCoordinator {
     }
 
     private func requestAndOpenSettings(for permission: MacPermission) -> Bool {
+        if permission == .localNetwork, statusProvider(permission) == .unknown {
+            return false
+        }
         if permission == .microphone, statusProvider(permission) == .notDetermined {
             beginMicrophoneRequest()
             return true
@@ -235,27 +310,30 @@ public final class PermissionGuideCoordinator {
             return
         }
 
-        if let firstPending = firstUngrantedIndex(startingAt: 0) {
+        if let firstPending = nextStepIndex(startingAt: 0) {
             currentIndex = firstPending
         }
     }
 
-    private func firstUngrantedIndex(startingAt start: Int) -> Int? {
-        guard start < permissions.count else { return nil }
-        for idx in start..<permissions.count {
-            if statuses[permissions[idx]]?.isGranted != true {
-                return idx
-            }
-        }
-        return nil
+    /// Returns the next pending step, preferring permissions that can be verified now.
+    ///
+    /// An unknown Local Network status stays pending until every other ungranted permission has
+    /// been handled, because the system may not have added the app before a real operation.
+    private func nextStepIndex(startingAt start: Int) -> Int? {
+        guard !permissions.isEmpty else { return nil }
+        let normalizedStart = start % permissions.count
+        let order = Array(normalizedStart..<permissions.count) + Array(0..<normalizedStart)
+        let pending = order.filter { statuses[permissions[$0]]?.isGranted != true }
+        return pending.first { !isUnverifiable(permissions[$0]) } ?? pending.first
     }
 
-    private func firstUngrantedIndex(startingAfter index: Int) -> Int? {
-        firstUngrantedIndex(startingAt: index + 1)
+    private func isUnverifiable(_ permission: MacPermission) -> Bool {
+        permission == .localNetwork && statuses[permission] == .unknown
     }
 
     private func finishIfNeeded() {
         isFinished = true
+        isStopped = true
         stopMonitoring()
         guard !didInvokeAllGranted else { return }
         didInvokeAllGranted = true

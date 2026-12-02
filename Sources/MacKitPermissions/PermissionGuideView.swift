@@ -27,7 +27,9 @@ public struct PermissionGuideView: View {
             if let permission = coordinator.currentPermission {
                 instructionSection(for: permission)
 
-                if permission.supportsDragToSettings {
+                if coordinator.isLocalNetworkUnverifiable {
+                    localNetworkActionRow
+                } else if permission.supportsDragToSettings {
                     draggableAppCard(for: permission)
                     secondaryActionRow
                 } else {
@@ -104,7 +106,9 @@ public struct PermissionGuideView: View {
                 let isCurrent = index == coordinator.currentIndex
 
                 Button {
-                    coordinator.selectPermission(at: index, openSettings: true)
+                    let shouldOpenSettings = permission != .localNetwork
+                        || coordinator.statuses[permission] != .unknown
+                    coordinator.selectPermission(at: index, openSettings: shouldOpenSettings)
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: isGranted ? "checkmark.circle.fill" : permission.symbolName)
@@ -130,15 +134,20 @@ public struct PermissionGuideView: View {
     }
 
     private func instructionSection(for permission: MacPermission) -> some View {
-        let copy = permission.supportsDragToSettings
-            ? PermissionL10n.dragInstruction(
+        let copy: String
+        if coordinator.isLocalNetworkUnverifiable {
+            copy = PermissionL10n.string("guide.localNetwork.instruction")
+        } else if permission.supportsDragToSettings {
+            copy = PermissionL10n.dragInstruction(
                 appName: coordinator.appName,
                 permissionTitle: permission.localizedTitle
             )
-            : PermissionL10n.toggleInstruction(
+        } else {
+            copy = PermissionL10n.toggleInstruction(
                 appName: coordinator.appName,
                 permissionTitle: permission.localizedTitle
             )
+        }
 
         return Text(copy)
             .font(.subheadline)
@@ -229,6 +238,29 @@ public struct PermissionGuideView: View {
             .controlSize(.regular)
             .focusEffectDisabled()
         }
+    }
+
+    private var localNetworkActionRow: some View {
+        HStack(spacing: 8) {
+            Button(PermissionL10n.string("guide.button.openSettings")) {
+                coordinator.openCurrentSettings()
+            }
+            .buttonStyle(.bordered)
+
+            if coordinator.canRetryUnverifiable && coordinator.hasRetryHandler {
+                Button(PermissionL10n.string("guide.button.tryAgain")) {
+                    coordinator.retryUnverifiablePermission()
+                }
+                .buttonStyle(.borderedProminent)
+            } else if !coordinator.canRetryUnverifiable {
+                Button(PermissionL10n.string("guide.button.continue")) {
+                    coordinator.continueToNextVerifiablePermission()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .controlSize(.regular)
+        .focusEffectDisabled()
     }
 
     private var primarySettingsButton: some View {

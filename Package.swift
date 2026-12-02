@@ -49,6 +49,7 @@ let package = Package(
         .testTarget(name: "MacKitOverlayTests", dependencies: ["MacKitOverlay"]),
         .testTarget(name: "MacKitStatusItemTests", dependencies: ["MacKitCore", "MacKitLifecycle", "MacKitStatusItem"]),
         .testTarget(name: "MacKitUpdaterTests", dependencies: ["MacKitUpdater"]),
+        .testTarget(name: "MacKitGlassTests", dependencies: ["MacKitGlass"]),
         .testTarget(name: "MacKitPermissionsTests", dependencies: ["MacKitPermissions"]),
         .testTarget(name: "MacKitSettingsWindowTests", dependencies: ["MacKitSettingsWindow"]),
         .testTarget(name: "MacKitTimingTests", dependencies: ["MacKitTiming"])

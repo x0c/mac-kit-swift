@@ -31,6 +31,12 @@
 | `MacKitPermissions` | 系统权限检查和授权引导 |
 | `MacKitTiming` | 防止操作被意外重复触发，首次操作立即执行 |
 
+## 尚未发布的源码变更
+
+当前源码通过 `ClearLiquidGlass.apply(toGlass:)` 配置应用明确持有的 `NSGlassEffectView`。SwiftUI 应用直接使用 `glassEffect(.clear, in:)`；旧的 `apply(in:)` 视图层级遍历已移除。已有发布标签不受影响。
+
+macOS 没有通用的本地网络授权状态查询。引导不会把 `.unknown` 当成已授权；应用可通过 `LocalNetworkRecovery` 提供自身实际连接的已验证状态和重试原操作的回调。重试会关闭引导，但不会调用 `onAllGranted`。没有提供重试回调时，用户可关闭引导并回到应用重试。这些 API 尚未包含在已发布标签中。
+
 ## 浮层没有显示时恢复
 
 `PanelVisibilityGuard` 在 `show` 后延迟检查窗口是否出现，取消过期检查，并允许调用方重建一次。面板内容、锚点、激活策略和 `NSWindow.windowNumbers(options: .allSpaces)` 判定留在应用侧；用户关闭面板或打开其他窗口时调用 `cancel()`。

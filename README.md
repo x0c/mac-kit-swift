@@ -31,6 +31,12 @@ Then link one or more products, for example `MacKitLaunchAtLogin` and `MacKitLif
 | `MacKitPermissions` | System permission checks and onboarding |
 | `MacKitTiming` | Prevent accidental repeated actions without delaying the first activation |
 
+## Unreleased source changes
+
+The current source configures explicitly owned `NSGlassEffectView` instances with `ClearLiquidGlass.apply(toGlass:)`. SwiftUI apps use `glassEffect(.clear, in:)` directly; the former `apply(in:)` hierarchy traversal has been removed. Existing published tags are unchanged.
+
+For Local Network, macOS has no general authorization-status query. The guide does not treat `.unknown` as granted. A host can provide `LocalNetworkRecovery` with its own verified connection status and a callback to retry the real operation; retry dismisses the guide without invoking `onAllGranted`. Without a retry callback, the person can close the guide and retry in the app. These APIs are not yet in a released tag.
+
 ## Recover a panel that did not appear
 
 `PanelVisibilityGuard` checks visibility after `show`, cancels stale checks, and permits one caller-owned replacement attempt. Keep panel content, anchor, activation, and `NSWindow.windowNumbers(options: .allSpaces)` policy in the app. Call `cancel()` when the user dismisses the panel or another surface opens.
