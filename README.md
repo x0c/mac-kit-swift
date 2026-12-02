@@ -24,20 +24,20 @@ Then link one or more products, for example `MacKitLaunchAtLogin` and `MacKitLif
 | `MacKitLaunchAtLogin` | Login item with on / off / needs-approval |
 | `MacKitLifecycle` | Quit guard, AutoFill crash workaround, accessory ↔ regular activation |
 | `MacKitStatusItem` | Left-click action, right-click menu, icon visibility |
-| `MacKitOverlay` | Outside-click monitor for invoke-and-dismiss panels |
+| `MacKitOverlay` | Outside-click monitoring and delayed visibility recovery for invoke-and-dismiss panels |
 | `MacKitSettingsWindow` | Accessory apps that open a settings window |
 | `MacKitUpdater` | Sparkle “Check for Updates…”. Skip this product if you have no public feed |
 | `MacKitGlass` | Clear liquid glass appearance hook (no colors bundled) |
 | `MacKitPermissions` | System permission checks and onboarding |
 | `MacKitTiming` | Prevent accidental repeated actions without delaying the first activation |
 
+## Recover a panel that did not appear
+
+`PanelVisibilityGuard` checks visibility after `show`, cancels stale checks, and permits one caller-owned replacement attempt. Keep panel content, anchor, activation, and `NSWindow.windowNumbers(options: .allSpaces)` policy in the app. Call `cancel()` when the user dismisses the panel or another surface opens.
+
 ## Prevent repeated actions
 
-`MacKitTiming` is available in the repository source but is not yet included in a tagged release. To evaluate it now, replace the package declaration above with the verified source revision below. Production consumers that require tagged dependencies should wait for a release containing this product.
-
-```swift
-.package(url: "https://github.com/x0c/mac-kit-swift", revision: "6f3b6ef925d97f18a531ffff5423ba7d7f168d7e")
-```
+`MacKitTiming` is included starting with `v0.5.0`. Link only the products used by the app.
 
 Link `MacKitTiming` and keep one `ActionGate` in the model that owns the action. A draft or other intent needs a stable key shared by its Return, button, and accessibility routes; a new intent gets a new key, even if the text is identical. Keep the old key when clearing the editor after submission, and replace it only when the user starts a new draft.
 

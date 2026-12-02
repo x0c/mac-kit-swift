@@ -24,20 +24,20 @@
 | `MacKitLaunchAtLogin` | 开机自启：开 / 关 / 等系统批准 |
 | `MacKitLifecycle` | 退出守卫、输入框误杀规避、附件与普通激活切换 |
 | `MacKitStatusItem` | 左键做事、右键菜单、图标显隐 |
-| `MacKitOverlay` | 唤出即关的浮层：点外面关的监听 |
+| `MacKitOverlay` | 唤出即关浮层的点外关闭监听与延迟显示恢复 |
 | `MacKitSettingsWindow` | 无程序坞图标的应用打开设置窗 |
 | `MacKitUpdater` | Sparkle「检查更新」。没有公开更新源就不要引用这一项 |
 | `MacKitGlass` | 通透玻璃外观挂法（不带任何颜色） |
 | `MacKitPermissions` | 系统权限检查和授权引导 |
 | `MacKitTiming` | 防止操作被意外重复触发，首次操作立即执行 |
 
+## 浮层没有显示时恢复
+
+`PanelVisibilityGuard` 在 `show` 后延迟检查窗口是否出现，取消过期检查，并允许调用方重建一次。面板内容、锚点、激活策略和 `NSWindow.windowNumbers(options: .allSpaces)` 判定留在应用侧；用户关闭面板或打开其他窗口时调用 `cancel()`。
+
 ## 防止重复操作
 
-`MacKitTiming` 已包含在仓库源码中，但尚未包含在带版本标签的发布中。如需现在试用，请将上方包声明替换为以下已验证的源码提交。生产项目如要求使用版本标签，应等待包含该产物的发布。
-
-```swift
-.package(url: "https://github.com/x0c/mac-kit-swift", revision: "6f3b6ef925d97f18a531ffff5423ba7d7f168d7e")
-```
+`MacKitTiming` 从 `v0.5.0` 起包含在发布中。应用只链接实际使用的产物。
 
 链接 `MacKitTiming`，在负责操作的模型中持有一个 `ActionGate`。同一草稿或其他操作意图的回车、按钮和辅助功能入口共用一个稳定的标识；新意图使用新标识，即使正文相同也不例外。发送后清空输入框时保留原标识，用户开始新草稿时再换标识。
 
