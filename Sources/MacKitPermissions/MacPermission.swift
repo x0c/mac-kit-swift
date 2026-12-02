@@ -157,7 +157,10 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
 
     /// Requests the permission via native macOS APIs when the OS provides a direct prompt.
     ///
-    /// Returns `true` if the permission is immediately granted.
+    /// Returns `true` if the permission is immediately granted. For an undecided
+    /// microphone, this starts an asynchronous system prompt and returns `false`
+    /// before the person responds; that value is not a denial. Use
+    /// `MacPermissionGuide` or await the native request before presenting recovery.
     @MainActor
     @discardableResult
     public func requestIfApplicable() -> Bool {
