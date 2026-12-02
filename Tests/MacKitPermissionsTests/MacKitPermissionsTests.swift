@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import MacKitPermissions
+@testable import MacKitPermissions
 import Testing
 
 @Suite("PermissionGuidePlacement")
@@ -127,18 +127,69 @@ private final class MutablePermissionBox: @unchecked Sendable {
     }
 }
 
+@MainActor
+private final class ControlledMicrophoneRequest {
+    private var continuation: CheckedContinuation<Bool, Never>?
+    let started: AsyncStream<Void>
+    let returned: AsyncStream<Void>
+    private let startedContinuation: AsyncStream<Void>.Continuation
+    private let returnedContinuation: AsyncStream<Void>.Continuation
+
+    init() {
+        (started, startedContinuation) = AsyncStream.makeStream()
+        (returned, returnedContinuation) = AsyncStream.makeStream()
+    }
+
+    func request() async -> Bool {
+        let result = await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            startedContinuation.yield(())
+        }
+        returnedContinuation.yield(())
+        return result
+    }
+
+    func resolve(_ result: Bool) {
+        continuation?.resume(returning: result)
+        continuation = nil
+    }
+}
+
+private enum PermissionTestError: Error {
+    case eventTimedOut
+    case streamFinished
+}
+
+private func waitForEvent(_ stream: AsyncStream<Void>) async throws {
+    try await withThrowingTaskGroup(of: Void.self) { group in
+        group.addTask {
+            var iterator = stream.makeAsyncIterator()
+            guard await iterator.next() != nil else { throw PermissionTestError.streamFinished }
+        }
+        group.addTask {
+            try await Task.sleep(for: .seconds(2))
+            throw PermissionTestError.eventTimedOut
+        }
+        defer { group.cancelAll() }
+        try await group.next()
+    }
+}
+
 @Suite("PermissionGuideCoordinator")
 @MainActor
 struct PermissionGuideCoordinatorTests {
     @Test("Skips already-granted permissions, advances on grant, and completes when all granted")
-    func multiPermissionProgression() {
+    func multiPermissionProgression() async throws {
         let box = MutablePermissionBox([
             .accessibility: .granted,
             .inputMonitoring: .denied,
             .microphone: .notDetermined
         ])
-
+        let microphone = ControlledMicrophoneRequest()
+        defer { microphone.resolve(false) }
+        let (completed, completion) = AsyncStream<Void>.makeStream()
         var openedSettings: [MacPermission] = []
+        var promptStates: [Bool] = []
         var allGrantedCount = 0
         var dismissCount = 0
 
@@ -152,39 +203,138 @@ struct PermissionGuideCoordinatorTests {
                 return true
             },
             requestHandler: { _ in false },
+            requestMicrophoneAuthorization: { await microphone.request() },
+            onSystemPromptStateChange: { promptStates.append($0) },
             onAllGranted: { allGrantedCount += 1 },
-            onRequestDismiss: { dismissCount += 1 }
+            onRequestDismiss: { dismissCount += 1; completion.yield(()) }
         )
 
-        // Deduplicated and starts on the first ungranted permission (.inputMonitoring).
         #expect(coordinator.permissions == [.accessibility, .inputMonitoring, .microphone])
         #expect(coordinator.currentPermission == .inputMonitoring)
         #expect(coordinator.grantedCount == 1)
-        #expect(!coordinator.allGranted)
         #expect(!coordinator.isFinished)
 
-        // Grant inputMonitoring -> should advance to microphone and open its Settings pane.
         box.statuses[.inputMonitoring] = .granted
         coordinator.refreshStatuses()
-
         #expect(coordinator.currentPermission == .microphone)
         #expect(coordinator.grantedCount == 2)
-        #expect(openedSettings == [.microphone])
-        #expect(allGrantedCount == 0)
+        #expect(coordinator.isAwaitingSystemPrompt)
+        #expect(openedSettings.isEmpty)
+        #expect(promptStates == [true])
+        try await waitForEvent(microphone.started)
 
-        // Grant microphone -> should complete and fire callbacks once.
         box.statuses[.microphone] = .granted
-        coordinator.refreshStatuses()
-
+        microphone.resolve(true)
+        try await waitForEvent(completed)
         #expect(coordinator.allGranted)
         #expect(coordinator.isFinished)
+        #expect(!coordinator.isAwaitingSystemPrompt)
         #expect(allGrantedCount == 1)
         #expect(dismissCount == 1)
+        #expect(openedSettings.isEmpty)
+        #expect(promptStates == [true])
 
-        // Subsequent refreshes are no-ops.
         coordinator.refreshStatuses()
         #expect(allGrantedCount == 1)
         #expect(dismissCount == 1)
+    }
+
+    @Test("First microphone request waits for denial before offering Settings")
+    func firstMicrophoneDenialKeepsSettingsClosedUntilUserAction() async throws {
+        let box = MutablePermissionBox([.microphone: .notDetermined])
+        let microphone = ControlledMicrophoneRequest()
+        defer { microphone.resolve(false) }
+        let (resumed, resume) = AsyncStream<Void>.makeStream()
+        var openedSettings: [MacPermission] = []
+        var promptStates: [Bool] = []
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.microphone],
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { openedSettings.append($0); return true },
+            requestHandler: { _ in false },
+            requestMicrophoneAuthorization: { await microphone.request() },
+            onSystemPromptStateChange: { pending in
+                promptStates.append(pending)
+                if !pending { resume.yield(()) }
+            }
+        )
+
+        #expect(coordinator.startInitialPermission())
+        #expect(coordinator.isAwaitingSystemPrompt)
+        #expect(openedSettings.isEmpty)
+        try await waitForEvent(microphone.started)
+        coordinator.refreshStatuses()
+        #expect(openedSettings.isEmpty)
+
+        box.statuses[.microphone] = .denied
+        microphone.resolve(false)
+        try await waitForEvent(resumed)
+        #expect(promptStates == [true, false])
+        #expect(!coordinator.isAwaitingSystemPrompt)
+        #expect(openedSettings.isEmpty)
+        coordinator.openCurrentSettings(requestFirst: true)
+        #expect(openedSettings == [.microphone])
+    }
+
+    @Test("A late microphone response cannot reopen a dismissed guide")
+    func dismissedGuideIgnoresLateMicrophoneResponse() async throws {
+        let box = MutablePermissionBox([.microphone: .notDetermined])
+        let microphone = ControlledMicrophoneRequest()
+        defer { microphone.resolve(false) }
+        var promptStates: [Bool] = []
+        var completionCount = 0
+        var dismissCount = 0
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.microphone],
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { _ in Issue.record("Unexpected Settings open"); return true },
+            requestMicrophoneAuthorization: { await microphone.request() },
+            onSystemPromptStateChange: { promptStates.append($0) },
+            onAllGranted: { completionCount += 1 },
+            onRequestDismiss: { dismissCount += 1 }
+        )
+
+        #expect(coordinator.startInitialPermission())
+        try await waitForEvent(microphone.started)
+        coordinator.requestDismiss()
+        box.statuses[.microphone] = .granted
+        microphone.resolve(true)
+        try await waitForEvent(microphone.returned)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(!coordinator.isAwaitingSystemPrompt)
+        #expect(promptStates == [true])
+        #expect(completionCount == 0)
+        #expect(dismissCount == 1)
+    }
+
+    @Test("A denied microphone opens Settings through the existing recovery path")
+    func previouslyDeniedMicrophoneOpensSettings() {
+        var openedSettings: [MacPermission] = []
+        var requests: [MacPermission] = []
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.microphone],
+            statusProvider: { _ in .denied },
+            openSettingsHandler: { openedSettings.append($0); return true },
+            requestHandler: { requests.append($0); return false }
+        )
+        #expect(!coordinator.startInitialPermission())
+        #expect(requests == [.microphone])
+        #expect(openedSettings == [.microphone])
+    }
+
+    @Test("Completion dismisses the old guide before invoking the client callback")
+    func completionDismissesBeforeClientCallback() {
+        let box = MutablePermissionBox([.accessibility: .denied])
+        var events: [String] = []
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.accessibility],
+            statusProvider: { box.status(for: $0) },
+            onAllGranted: { events.append("completed") },
+            onRequestDismiss: { events.append("dismissed") }
+        )
+        box.statuses[.accessibility] = .granted
+        coordinator.refreshStatuses()
+        #expect(events == ["dismissed", "completed"])
     }
 
     @Test("Marks finished immediately when all requested permissions are already granted")

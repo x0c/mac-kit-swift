@@ -40,6 +40,14 @@ public final class PermissionGuideWindowController: NSObject, NSWindowDelegate {
         startTrackingSettingsWindow()
     }
 
+    /// Keeps the floating guide below the system's first-authorization prompt.
+    func suspendForSystemPrompt() {
+        trackingTask?.cancel()
+        trackingTask = nil
+        coordinator.stopMonitoring()
+        panel?.orderOut(nil)
+    }
+
     /// Closes the floating guide panel and cancels tracking & status polling.
     public func dismiss() {
         trackingTask?.cancel()

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Foundation
 import Observation
 
@@ -18,6 +19,9 @@ public final class PermissionGuideCoordinator {
     /// `true` once every requested permission has become `.granted`.
     public private(set) var isFinished: Bool = false
 
+    /// The system is waiting for the person's first microphone authorization decision.
+    public private(set) var isAwaitingSystemPrompt = false
+
     /// App metadata shown in the drag card and instruction text.
     public let appName: String
     public let appBundleURL: URL
@@ -25,13 +29,17 @@ public final class PermissionGuideCoordinator {
     private let statusProvider: @Sendable (MacPermission) -> MacPermissionStatus
     private let openSettingsHandler: @MainActor (MacPermission) -> Bool
     private let requestHandler: @MainActor (MacPermission) -> Bool
+    private let requestMicrophoneAuthorization: @MainActor () async -> Bool
     private let autoOpenSettingsOnAdvance: Bool
     private let pollInterval: Duration
+    private let onSystemPromptStateChange: (@MainActor (Bool) -> Void)?
     private let onAllGranted: (@MainActor () -> Void)?
     private let onRequestDismiss: (@MainActor () -> Void)?
 
     private var didInvokeAllGranted = false
     private var pollingTask: Task<Void, Never>?
+    @ObservationIgnored private var microphoneRequestTask: Task<Void, Never>?
+    @ObservationIgnored private var microphoneRequestGeneration: UInt64 = 0
 
     public init(
         permissions: [MacPermission],
@@ -42,6 +50,10 @@ public final class PermissionGuideCoordinator {
         statusProvider: @escaping @Sendable (MacPermission) -> MacPermissionStatus = { $0.status },
         openSettingsHandler: @escaping @MainActor (MacPermission) -> Bool = { $0.openSystemSettings() },
         requestHandler: @escaping @MainActor (MacPermission) -> Bool = { $0.requestIfApplicable() },
+        requestMicrophoneAuthorization: @escaping @MainActor () async -> Bool = {
+            await AVCaptureDevice.requestAccess(for: .audio)
+        },
+        onSystemPromptStateChange: (@MainActor (Bool) -> Void)? = nil,
         onAllGranted: (@MainActor () -> Void)? = nil,
         onRequestDismiss: (@MainActor () -> Void)? = nil
     ) {
@@ -54,6 +66,8 @@ public final class PermissionGuideCoordinator {
         self.statusProvider = statusProvider
         self.openSettingsHandler = openSettingsHandler
         self.requestHandler = requestHandler
+        self.requestMicrophoneAuthorization = requestMicrophoneAuthorization
+        self.onSystemPromptStateChange = onSystemPromptStateChange
         self.onAllGranted = onAllGranted
         self.onRequestDismiss = onRequestDismiss
 
@@ -78,7 +92,7 @@ public final class PermissionGuideCoordinator {
 
     /// Re-evaluates all permission statuses, advances past granted items, and completes when all are granted.
     public func refreshStatuses() {
-        guard !isFinished else { return }
+        guard !isFinished, !isAwaitingSystemPrompt else { return }
 
         let previousIndex = currentIndex
         for permission in permissions {
@@ -99,25 +113,39 @@ public final class PermissionGuideCoordinator {
                    currentIndex != previousIndex,
                    let nextPermission = currentPermission
                 {
-                    _ = requestHandler(nextPermission)
-                    _ = openSettingsHandler(nextPermission)
+                    _ = requestAndOpenSettings(for: nextPermission)
                 }
             }
         }
     }
 
+    /// Starts the first step. Returns true while a system microphone prompt is pending.
+    @discardableResult
+    func startInitialPermission() -> Bool {
+        guard let permission = currentPermission else { return false }
+        return requestAndOpenSettings(for: permission)
+    }
+
     /// Selects a specific permission step.
     public func selectPermission(at index: Int, openSettings: Bool = true) {
-        guard permissions.indices.contains(index) else { return }
+        guard !isAwaitingSystemPrompt, permissions.indices.contains(index) else { return }
         currentIndex = index
         if openSettings, let permission = currentPermission {
-            _ = openSettingsHandler(permission)
+            if permission == .microphone, statusProvider(permission) == .notDetermined {
+                beginMicrophoneRequest()
+            } else {
+                _ = openSettingsHandler(permission)
+            }
         }
     }
 
     /// Opens System Settings for the current permission (and triggers native prompt if applicable).
     public func openCurrentSettings(requestFirst: Bool = false) {
-        guard let permission = currentPermission else { return }
+        guard !isAwaitingSystemPrompt, let permission = currentPermission else { return }
+        if permission == .microphone, statusProvider(permission) == .notDetermined {
+            beginMicrophoneRequest()
+            return
+        }
         if requestFirst {
             _ = requestHandler(permission)
         }
@@ -131,13 +159,14 @@ public final class PermissionGuideCoordinator {
 
     /// Requests closing the guide window.
     public func requestDismiss() {
+        cancelPendingRequest()
         stopMonitoring()
         onRequestDismiss?()
     }
 
     /// Starts periodic background polling for permission grants.
     public func startMonitoring() {
-        guard pollingTask == nil, !isFinished else { return }
+        guard pollingTask == nil, !isFinished, !isAwaitingSystemPrompt else { return }
         let interval = pollInterval
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -156,6 +185,44 @@ public final class PermissionGuideCoordinator {
     public func stopMonitoring() {
         pollingTask?.cancel()
         pollingTask = nil
+    }
+
+    /// Invalidates late system responses after the guide is dismissed or replaced.
+    func cancelPendingRequest() {
+        microphoneRequestGeneration &+= 1
+        microphoneRequestTask?.cancel()
+        microphoneRequestTask = nil
+        isAwaitingSystemPrompt = false
+    }
+
+    private func requestAndOpenSettings(for permission: MacPermission) -> Bool {
+        if permission == .microphone, statusProvider(permission) == .notDetermined {
+            beginMicrophoneRequest()
+            return true
+        }
+        _ = requestHandler(permission)
+        _ = openSettingsHandler(permission)
+        return false
+    }
+
+    private func beginMicrophoneRequest() {
+        guard !isAwaitingSystemPrompt else { return }
+        isAwaitingSystemPrompt = true
+        microphoneRequestGeneration &+= 1
+        let generation = microphoneRequestGeneration
+        let request = requestMicrophoneAuthorization
+        onSystemPromptStateChange?(true)
+        microphoneRequestTask = Task { [weak self] in
+            _ = await request()
+            guard !Task.isCancelled, let self,
+                  self.microphoneRequestGeneration == generation else { return }
+            self.microphoneRequestTask = nil
+            self.isAwaitingSystemPrompt = false
+            self.refreshStatuses()
+            if !self.isFinished, !self.isAwaitingSystemPrompt {
+                self.onSystemPromptStateChange?(false)
+            }
+        }
     }
 
     private func evaluateInitialState() {
@@ -192,8 +259,9 @@ public final class PermissionGuideCoordinator {
         stopMonitoring()
         guard !didInvokeAllGranted else { return }
         didInvokeAllGranted = true
-        onAllGranted?()
+        // The callback may present a new guide; dismiss this one before invoking it.
         onRequestDismiss?()
+        onAllGranted?()
     }
 
     private static func defaultAppDisplayName() -> String {
