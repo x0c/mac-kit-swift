@@ -1,6 +1,6 @@
 # Mac 真机验收（MacKit 与下游接入）
 
-开发机是 Linux，没有 Xcode / Swift 工具链。下列必须在 Mac 上跑完，才能宣称验证通过。
+The 2026-09-01 acceptance was handed off from a Linux development host. That describes the historical session, not every future development machine. Run macOS builds and the relevant real user-path checks on an appropriate Mac; package tests or a source-only change do not establish installed-app acceptance.
 
 ## 本机红线（2026-09-01：一次验收把电脑打满）
 
@@ -17,7 +17,7 @@
 
 ## 本包
 
-当前公开 tag：`v0.1.0`、`v0.1.1`（最低系统 14）、`v0.1.2`（登录静默判定 + `MenuBarReopenPolicy.isLoginLaunch`）、`v0.1.3`（`SparkleUpdateChecker` 委托注入 + feed/key 门控）、`v0.1.4`（菜单栏主入口二次启动防呆参数）。
+As of 2026-12-03, the latest published tag is `v0.6.0`; recheck repository tags before a new migration. The later microphone sequencing and Local Network recovery work is source-only until a new version is published. For current product boundaries, see [README.md](../README.md); workspace maintainers also have the SharedPlatform MacKit architecture. The `v0.1.0`–`v0.1.4` releases were the original 2026-09-01 batch, not the current release list.
 
 1. `swift test`（至少 `MacKitCoreTests`；含登录静默不弹恢复窗、时间窗内二次打开即使图标可见也出窗用例）
 2. Xcode 把本包作为依赖加进一个空白菜单栏应用，只链接 `MacKitLaunchAtLogin`，确认没有被拉进 Sparkle
