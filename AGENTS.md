@@ -70,4 +70,4 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 ## 文档导航
 
 - [README.md](README.md) / [README.zh-CN.md](README.zh-CN.md)：改安装说明或产物边界前必读。
-- [docs/MAC_ACCEPTANCE.md](docs/MAC_ACCEPTANCE.md)：本机无法用 Xcode 编译、接手第一批九个下游应用的真机验收、或本机因验收卡死 / 菜单栏图标突然没了时**必读**。不读会把「源码已写」说成「已在本机验证」，或一次藏多个图标 / 打开构建目录把电脑打满。
+- [docs/MAC_ACCEPTANCE.md](docs/MAC_ACCEPTANCE.md)：独立权限消费者检查、Mac 真机与下游验收边界，以及菜单栏验收的资源和数据保护。
