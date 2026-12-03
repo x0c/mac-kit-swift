@@ -33,8 +33,6 @@
 
 ## 尚未发布的源码变更
 
-当前源码通过 `ClearLiquidGlass.apply(toGlass:)` 配置应用明确持有的 `NSGlassEffectView`。SwiftUI 应用直接使用 `glassEffect(.clear, in:)`；旧的 `apply(in:)` 视图层级遍历已移除。已有发布标签不受影响。
-
 macOS 没有通用的本地网络授权状态查询。引导不会把 `.unknown` 当成已授权；应用可通过 `LocalNetworkRecovery` 提供自身实际连接的已验证状态和重试原操作的回调。重试会关闭引导，但不会调用 `onAllGranted`。没有提供重试回调时，用户可关闭引导并回到应用重试。这些 API 尚未包含在已发布标签中。
 
 ## 浮层没有显示时恢复

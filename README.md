@@ -33,8 +33,6 @@ Then link one or more products, for example `MacKitLaunchAtLogin` and `MacKitLif
 
 ## Unreleased source changes
 
-The current source configures explicitly owned `NSGlassEffectView` instances with `ClearLiquidGlass.apply(toGlass:)`. SwiftUI apps use `glassEffect(.clear, in:)` directly; the former `apply(in:)` hierarchy traversal has been removed. Existing published tags are unchanged.
-
 For Local Network, macOS has no general authorization-status query. The guide does not treat `.unknown` as granted. A host can provide `LocalNetworkRecovery` with its own verified connection status and a callback to retry the real operation; retry dismisses the guide without invoking `onAllGranted`. Without a retry callback, the person can close the guide and retry in the app. These APIs are not yet in a released tag.
 
 ## Recover a panel that did not appear

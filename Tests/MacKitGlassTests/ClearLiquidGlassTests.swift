@@ -2,59 +2,79 @@ import AppKit
 @testable import MacKitGlass
 import Testing
 
-// Test doubles simulate runtime-only Objective-C selectors to detect calls from
-// MacKit. They are not part of the product target or an API recommendation.
+// A test double records the selectors used by the previously shipped appearance.
 @available(macOS 26.0, *)
 @MainActor
 private final class GlassSelectorProbe: NSGlassEffectView {
-    private(set) var runtimeSelectorCalls = 0
+    private(set) var variants: [Int] = []
+    private(set) var scrimStates: [Int] = []
+    private(set) var subduedStates: [Int] = []
 
     @objc(set_variant:)
     func recordVariant(_ value: Int) {
-        runtimeSelectorCalls += 1
+        variants.append(value)
     }
 
     @objc(set_scrimState:)
     func recordScrim(_ value: Int) {
-        runtimeSelectorCalls += 1
+        scrimStates.append(value)
     }
 
     @objc(set_subduedState:)
     func recordSubdued(_ value: Int) {
-        runtimeSelectorCalls += 1
+        subduedStates.append(value)
     }
 
     func resetCalls() {
-        runtimeSelectorCalls = 0
+        variants.removeAll()
+        scrimStates.removeAll()
+        subduedStates.removeAll()
     }
 }
 
 @Suite("ClearLiquidGlass")
 @MainActor
 struct ClearLiquidGlassTests {
-    @Test("Configures the owned glass with public properties without calling runtime-only setters")
+    @Test("Preserves the previously shipped clear-glass configuration")
     @available(macOS 26.0, *)
-    func usesOnlyPublicProperties() {
-        let glass = NSGlassEffectView(frame: NSRect(x: 0, y: 0, width: 100, height: 50))
-        glass.style = .regular
-        glass.tintColor = .systemRed
-        ClearLiquidGlass.apply(toGlass: glass)
-        #expect(glass.style == .clear)
-        #expect(glass.tintColor == .clear)
-
-        // AppKit's public setters may themselves invoke private implementation
-        // details. Compare against that system baseline rather than expecting zero.
-        let control = GlassSelectorProbe(frame: glass.frame)
+    func preservesShippedAppearanceConfiguration() {
+        let frame = NSRect(x: 0, y: 0, width: 100, height: 50)
+        let control = GlassSelectorProbe(frame: frame)
         control.style = .regular
         control.resetCalls()
         control.style = .clear
         control.tintColor = .clear
-        let publicSetterCalls = control.runtimeSelectorCalls
 
-        let observed = GlassSelectorProbe(frame: glass.frame)
+        let observed = GlassSelectorProbe(frame: frame)
         observed.style = .regular
         observed.resetCalls()
         ClearLiquidGlass.apply(toGlass: observed)
-        #expect(observed.runtimeSelectorCalls == publicSetterCalls)
+
+        // The probe intercepts AppKit's private variant setter, so its style getter is not
+        // representative; the hierarchy test checks the style on a real NSGlassEffectView.
+        #expect(observed.tintColor == .clear)
+        #expect(observed.variants.count == control.variants.count + 1)
+        #expect(observed.scrimStates.count == control.scrimStates.count + 1)
+        #expect(observed.subduedStates.count == control.subduedStates.count + 1)
+        #expect(observed.variants.last == 2)
+        #expect(observed.scrimStates.last == 0)
+        #expect(observed.subduedStates.last == 0)
+    }
+
+    @Test("Existing callers can configure glass inside their view hierarchy")
+    @available(macOS 26.0, *)
+    func preservesHierarchyEntryPoint() {
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 120, height: 60))
+        let container = NSView(frame: root.bounds)
+        let glass = NSGlassEffectView(frame: container.bounds)
+        glass.style = .regular
+        glass.tintColor = .systemRed
+        container.addSubview(glass)
+        root.addSubview(container)
+
+        ClearLiquidGlass.apply(in: root)
+
+        #expect(glass.style == .clear)
+        #expect(glass.tintColor == .clear)
     }
 }
