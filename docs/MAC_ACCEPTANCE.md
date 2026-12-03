@@ -23,7 +23,18 @@ As of 2026-12-03, the latest published tag is `v0.6.0`; recheck repository tags 
 2. Xcode 把本包作为依赖加进一个空白菜单栏应用，只链接 `MacKitLaunchAtLogin`，确认没有被拉进 Sparkle
 3. 再链接 `MacKitUpdater`，确认 Sparkle 才会进产物
 
-登录静默、「图标即主入口不得隐藏」、**右键与配置窗功能对等（含检查更新）**、菜单栏主入口二次启动防呆以全局 `MACOS_APP_DEVELOPMENT_GUIDE.md` 为准；本包只提供 `LoginLaunchDetector` 与 reopen 判定，不往窗口里画「检查更新」按钮。
+For an independent permission consumer, run `scripts/check-external-permissions.sh` from this
+checkout. Its default requires clean permission sources and a commit already on GitHub `main`, then
+resolves that exact GitHub revision in a temporary SwiftPM project and tests Debug and Release on
+the host architecture.
+Pass a full commit SHA to check a specific source revision instead; this explicit mode does not assert
+that it matches the current checkout or remains available remotely, because SwiftPM may use its cache.
+The fixture checks public callback compatibility, unknown Local Network retry and first-microphone
+refusal without opening a system alert. It is not
+proof of a real permission prompt, an installed app or a released version. Test the check itself with
+`python3 -m unittest discover -s scripts/tests -v`.
+
+登录静默、隐藏图标资格及找回提示、**右键与配置窗功能对等（含检查更新）**、菜单栏主入口二次启动防呆以全局 `MACOS_APP_DEVELOPMENT_GUIDE.md` 为准；本包不往窗口里画「检查更新」按钮。
 
 ## 接入了菜单栏能力的应用（2026-09-01 源码已接）
 
