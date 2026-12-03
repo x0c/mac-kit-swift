@@ -13,10 +13,11 @@ fi
 if [ "$#" -eq 1 ]; then
     revision="$1"
 else
-    # Default verification must represent the source in the current checkout,
-    # not an unpublished edit or an older revision retained by a package cache.
-    if [ -n "$(git -C "$root" status --porcelain --untracked-files=all -- Package.swift Sources/MacKitPermissions)" ]; then
-        echo "Permission sources contain uncommitted changes; commit and push before the default check." >&2
+    # Default verification must represent the committed source and test fixture,
+    # not unpublished edits or an older revision retained by a package cache.
+    if [ -n "$(git -C "$root" status --porcelain --untracked-files=all -- \
+        Package.swift Sources/MacKitPermissions Tests/ExternalPermissionConsumer scripts/check-external-permissions.sh)" ]; then
+        echo "Permission source or consumer check has uncommitted changes; commit and push before the default check." >&2
         exit 1
     fi
     revision="$(git -C "$root" rev-parse HEAD)"

@@ -24,7 +24,8 @@ As of 2026-12-03, the latest published tag is `v0.6.0`; recheck repository tags 
 3. 再链接 `MacKitUpdater`，确认 Sparkle 才会进产物
 
 For an independent permission consumer, run `scripts/check-external-permissions.sh` from this
-checkout. Its default requires clean permission sources and a commit already on GitHub `main`, then
+checkout. Its default requires clean permission sources and consumer-check files, plus a commit already
+on GitHub `main`, then
 resolves that exact GitHub revision in a temporary SwiftPM project and tests Debug and Release on
 the host architecture.
 Pass a full commit SHA to check a specific source revision instead; this explicit mode does not assert

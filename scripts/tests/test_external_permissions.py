@@ -28,7 +28,12 @@ class ExternalPermissionCheckTests(unittest.TestCase):
         self.trace = self.root / "swift-trace"
         self._stub("git", """#!/bin/sh
 case "$*" in
-  *"status --porcelain"*) [ "${MOCK_DIRTY:-0}" != 1 ] || echo '?? Sources/MacKitPermissions/dirty.swift' ;;
+  *"status --porcelain"*)
+    case "$*" in
+      *"Tests/ExternalPermissionConsumer"*"scripts/check-external-permissions.sh"*) ;;
+      *) echo 'Consumer fixture missing from clean-check scope' >&2; exit 9 ;;
+    esac
+    [ "${MOCK_DIRTY:-0}" != 1 ] || echo '?? Tests/ExternalPermissionConsumer/dirty.swift' ;;
   *"rev-parse HEAD"*) echo "$MOCK_LOCAL_REVISION" ;;
   *"ls-remote --heads"*) printf '%s\\trefs/heads/main\\n' "$MOCK_REMOTE_REVISION" ;;
   *) echo 'Unexpected git invocation' >&2; exit 9 ;;
