@@ -4,7 +4,7 @@
 
 Shared **behavior** building blocks for native macOS apps: launch at login (three real system states), menu bar lifecycle, hide-icon recovery policy, outside-click dismiss, clear glass hooks, and optional Sparkle checking.
 
-This is not a UI kit. Colors, corner radii, buttons, and empty states stay in each app. Every capability is a separate SwiftPM product — depend on only what you use. The library never inserts menu items, settings pages, or Dock entries.
+This is not a product UI kit. Product styling, buttons, and empty states stay in each app. `MacKitPermissions` includes an opt-in, localized permission guide; it does not open unless the host requests it. Every capability is a separate SwiftPM product — depend on only what you use. The library never inserts menu items, settings pages, or Dock entries.
 
 ## Install
 
@@ -32,6 +32,8 @@ Then link one or more products, for example `MacKitLaunchAtLogin` and `MacKitLif
 | `MacKitTiming` | Prevent accidental repeated actions without delaying the first activation |
 
 ## Unreleased source changes
+
+As of 2026-12-03, the latest published tag is `v0.6.0`. The microphone first-request sequencing fix and the Local Network recovery API below are in newer source only; applications using a released tag do not yet receive them.
 
 For Local Network, macOS has no general authorization-status query. The guide does not treat `.unknown` as granted. A host can provide `LocalNetworkRecovery` with its own verified connection status and a callback to retry the real operation; retry dismisses the guide without invoking `onAllGranted`. Without a retry callback, the person can close the guide and retry in the app. These APIs are not yet in a released tag.
 

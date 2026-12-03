@@ -59,7 +59,7 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 
 - 一项能力一个 product；未引用的不进产物。
 - 库不自动加菜单项、设置页、快捷键或程序坞入口。
-- 不内置用户可见默认文案。
+- 普通菜单和设置不内置用户可见默认文案；既有权限引导的文案与调用范围见架构文档。
 - 不抽配色、圆角数值、成品按钮。
 - 待系统批准的开机自启不能显示成已开启。
 - 没有公开更新源的应用不要依赖 `MacKitUpdater`；检查结果用 `PersonalBuildUpdateChecker` 得到「没有公开更新源」，由应用自己写说明。
