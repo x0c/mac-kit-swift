@@ -9,15 +9,16 @@
 "permission.automation.title" = "Automation";
 "permission.localNetwork.title" = "Local Network";
 
-"guide.drag.instruction" = "Drag %@ into the %@ list in System Settings, then turn its switch on.";
-"guide.toggle.instruction" = "Open System Settings and turn on %1$@ access for %2$@.";
-"guide.automation.instruction" = "Open System Settings and enable Automation access under %@ (the entry appears after the first system prompt).";
-"guide.localNetwork.instruction" = "If local network access is blocked, check System Settings, then try the feature again.";
-"guide.drag.hint" = "Drag into System Settings";
-"guide.button.openSettings" = "Open System Settings";
-"guide.button.revealInFinder" = "Reveal in Finder";
+"guide.drag.instruction" = "Drag **%@** into **%@** and turn it on.";
+"guide.toggle.instruction" = "Turn on **%1$@** for **%2$@** in System Settings.";
+"guide.automation.instruction" = "Turn on **Automation** for **%@** in System Settings.";
+"guide.localNetwork.instruction" = "Allow **Local Network** in System Settings, then try again.";
+"guide.drag.label" = "Drag";
+"guide.drag.hint" = "Drag";
+"guide.button.openSettings" = "Open Settings";
+"guide.button.revealInFinder" = "Show in Finder";
 "guide.button.close" = "Close";
 "guide.button.tryAgain" = "Try Again";
 "guide.button.continue" = "Continue";
-"guide.step.progress" = "Step %d of %d";
+"guide.step.progress" = "%d / %d";
 "guide.status.granted" = "Granted";

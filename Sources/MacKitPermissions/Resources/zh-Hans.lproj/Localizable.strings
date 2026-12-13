@@ -9,15 +9,16 @@
 "permission.automation.title" = "自动化";
 "permission.localNetwork.title" = "本地网络";
 
-"guide.drag.instruction" = "将 %@ 拖入系统设置的「%@」列表中，并开启开关。";
-"guide.toggle.instruction" = "打开系统设置，为 %2$@ 开启「%1$@」权限开关。";
-"guide.automation.instruction" = "在系统设置的「自动化」列表中展开 %@ 并开启对应开关（需先触发一次系统弹窗后才会出现在列表中）。";
-"guide.localNetwork.instruction" = "如果本地网络访问被阻止，请在系统设置中检查权限，再重新尝试该功能。";
-"guide.drag.hint" = "拖入系统设置";
+"guide.drag.instruction" = "将 **%@** 拖入「**%@**」并开启。";
+"guide.toggle.instruction" = "在系统设置中为 **%2$@** 开启「**%1$@**」。";
+"guide.automation.instruction" = "在系统设置中为 **%@** 开启「**自动化**」。";
+"guide.localNetwork.instruction" = "在系统设置中允许「**本地网络**」后重试。";
+"guide.drag.label" = "拖动";
+"guide.drag.hint" = "拖动";
 "guide.button.openSettings" = "打开系统设置";
 "guide.button.revealInFinder" = "在访达中显示";
 "guide.button.close" = "关闭";
 "guide.button.tryAgain" = "重试";
 "guide.button.continue" = "继续";
-"guide.step.progress" = "第 %d / %d 步";
+"guide.step.progress" = "%d / %d";
 "guide.status.granted" = "已授权";

@@ -114,7 +114,7 @@ final class AppBundleDragSourceView: NSView, NSDraggingSource {
 
     override var intrinsicContentSize: NSSize {
         let fitting = hostingView.fittingSize
-        return NSSize(width: NSView.noIntrinsicMetric, height: max(68, fitting.height))
+        return NSSize(width: NSView.noIntrinsicMetric, height: max(50, fitting.height))
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {

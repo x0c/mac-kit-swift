@@ -1,13 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// Floating side-by-side permission guide card rendered inside `PermissionGuideWindowController`.
+/// Compact floating permission guide rendered beside System Settings.
 public struct PermissionGuideView: View {
     @Bindable private var coordinator: PermissionGuideCoordinator
     private let appIcon: NSImage
     private let onDragStateChange: (Bool) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dragArrowOffset: CGFloat = 0
 
     public init(
         coordinator: PermissionGuideCoordinator,
@@ -20,223 +18,169 @@ public struct PermissionGuideView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            headerSection
-
-            if coordinator.permissions.count > 1 {
-                stepChecklistSection
-            }
-
+        VStack(alignment: .leading, spacing: 10) {
             if let permission = coordinator.currentPermission {
-                instructionSection(for: permission)
+                headerRow(for: permission)
+
+                if coordinator.permissions.count > 1 {
+                    stepStrip
+                }
 
                 if coordinator.isLocalNetworkUnverifiable {
                     localNetworkActionRow
                 } else if permission.supportsDragToSettings {
-                    draggableAppCard(for: permission)
-                    secondaryActionRow
+                    draggableAppRow
                 } else {
-                    primarySettingsButton
+                    openSettingsButton
                 }
             }
         }
-        .padding(18)
-        .frame(width: 344)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(12)
+        .frame(width: 336)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
         )
-        .onAppear {
-            startDragHintAnimationIfNeeded()
-        }
-        .onChange(of: reduceMotion) { _, newValue in
-            if newValue {
-                dragArrowOffset = 0
-            } else {
-                startDragHintAnimationIfNeeded()
-            }
-        }
     }
 
-    private var headerSection: some View {
-        HStack(alignment: .center, spacing: 10) {
-            if let permission = coordinator.currentPermission {
-                Image(systemName: permission.symbolName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28, height: 28)
-                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    private func headerRow(for permission: MacPermission) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(promptText(for: permission))
+                .font(.system(size: 13))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(permission.localizedTitle)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if coordinator.permissions.count > 1 {
-                        Text(PermissionL10n.stepProgress(
-                            current: coordinator.currentIndex + 1,
-                            total: coordinator.permissions.count
-                        ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            Spacer(minLength: 8)
-
-            Button {
-                coordinator.requestDismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-                    .background(Color.primary.opacity(0.06), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .accessibilityLabel(PermissionL10n.string("guide.button.close"))
-        }
-    }
-
-    private var stepChecklistSection: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(Array(coordinator.permissions.enumerated()), id: \.element.id) { index, permission in
-                    let isGranted = coordinator.statuses[permission]?.isGranted == true
-                    let isCurrent = index == coordinator.currentIndex
-
+            HStack(spacing: 4) {
+                if permission.supportsDragToSettings {
                     Button {
-                        let shouldOpenSettings = permission != .localNetwork
-                            || coordinator.statuses[permission] != .unknown
-                        coordinator.selectPermission(at: index, openSettings: shouldOpenSettings)
+                        coordinator.openCurrentSettings(requestFirst: false)
                     } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: isGranted ? "checkmark.circle.fill" : permission.symbolName)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(isGranted ? Color.green : (isCurrent ? Color.accentColor : Color.secondary))
-
-                            Text(permission.localizedTitle)
-                                .font(.caption.weight(isCurrent ? .semibold : .regular))
-                                .foregroundStyle(isCurrent ? .primary : .secondary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(isCurrent ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
-                        )
+                        Image(systemName: "gearshape.circle.fill")
+                            .font(.system(size: 16, weight: .regular))
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
+                    .help(PermissionL10n.string("guide.button.openSettings"))
+                    .accessibilityLabel(PermissionL10n.string("guide.button.openSettings"))
                 }
+
+                Button {
+                    coordinator.requestDismiss()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16, weight: .regular))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .accessibilityLabel(PermissionL10n.string("guide.button.close"))
             }
+            .layoutPriority(1)
         }
     }
 
-    private func instructionSection(for permission: MacPermission) -> some View {
-        let copy: String
-        if coordinator.isLocalNetworkUnverifiable {
-            copy = PermissionL10n.string("guide.localNetwork.instruction")
-        } else if permission == .automation {
-            copy = PermissionL10n.automationInstruction(appName: coordinator.appName)
-        } else if permission.supportsDragToSettings {
-            copy = PermissionL10n.dragInstruction(
-                appName: coordinator.appName,
-                permissionTitle: permission.localizedTitle
-            )
-        } else {
-            copy = PermissionL10n.toggleInstruction(
-                appName: coordinator.appName,
-                permissionTitle: permission.localizedTitle
-            )
-        }
+    private var stepStrip: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(coordinator.permissions.enumerated()), id: \.element.id) { index, permission in
+                let isGranted = coordinator.statuses[permission]?.isGranted == true
+                let isCurrent = index == coordinator.currentIndex
 
-        return Text(copy)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    let shouldOpenSettings = permission != .localNetwork
+                        || coordinator.statuses[permission] != .unknown
+                    coordinator.selectPermission(at: index, openSettings: shouldOpenSettings)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: isGranted ? "checkmark.circle.fill" : "circle.fill")
+                            .font(.system(size: isGranted ? 10 : 6))
+                            .foregroundStyle(isGranted ? Color.green : (isCurrent ? Color.accentColor : Color.secondary.opacity(0.45)))
+
+                        if isCurrent {
+                            Text(PermissionL10n.stepProgress(
+                                current: index + 1,
+                                total: coordinator.permissions.count
+                            ))
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, isCurrent ? 7 : 4)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule()
+                            .fill(isCurrent ? Color.primary.opacity(0.07) : Color.clear)
+                    )
+                }
+                .buttonStyle(.plain)
+                .focusEffectDisabled()
+                .accessibilityLabel(permission.localizedTitle)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
-    private func draggableAppCard(for permission: MacPermission) -> some View {
+    private var draggableAppRow: some View {
         AppBundleDragView(
             url: coordinator.appBundleURL,
             appIcon: appIcon,
             onDragStateChange: onDragStateChange
         ) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(nsImage: appIcon)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: 48, height: 48)
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(coordinator.appName)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                Text(coordinator.appName)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
 
-                    HStack(spacing: 4) {
-                        Text(PermissionL10n.string("guide.drag.hint"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
 
-                        Image(systemName: "arrow.left.and.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .offset(x: reduceMotion ? 0 : dragArrowOffset)
-                    }
+                HStack(spacing: 4) {
+                    Image(systemName: "hand.draw")
+                        .font(.system(size: 12, weight: .regular))
+                    Text(PermissionL10n.string("guide.drag.label"))
+                        .font(.system(size: 11, weight: .regular))
                 }
-
-                Spacer(minLength: 4)
-
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
+                .padding(.trailing, 2)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.accentColor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
             )
         }
-        .accessibilityLabel("\(coordinator.appName), \(PermissionL10n.string("guide.drag.hint"))")
+        .accessibilityLabel("\(coordinator.appName), \(PermissionL10n.string("guide.drag.label"))")
     }
 
-    private var secondaryActionRow: some View {
-        HStack(spacing: 8) {
-            Button {
-                coordinator.openCurrentSettings(requestFirst: false)
-            } label: {
-                Text(PermissionL10n.string("guide.button.openSettings"))
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
-            .focusEffectDisabled()
-
-            Button {
-                coordinator.revealAppInFinder()
-            } label: {
-                Text(PermissionL10n.string("guide.button.revealInFinder"))
-                    .font(.subheadline)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-            .focusEffectDisabled()
+    private var openSettingsButton: some View {
+        Button {
+            coordinator.openCurrentSettings(requestFirst: true)
+        } label: {
+            Text(PermissionL10n.string("guide.button.openSettings"))
+                .font(.system(size: 13, weight: .medium))
+                .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+        .focusEffectDisabled()
     }
 
     private var localNetworkActionRow: some View {
@@ -262,27 +206,23 @@ public struct PermissionGuideView: View {
         .focusEffectDisabled()
     }
 
-    private var primarySettingsButton: some View {
-        Button {
-            coordinator.openCurrentSettings(requestFirst: true)
-        } label: {
-            Text(PermissionL10n.string("guide.button.openSettings"))
-                .font(.subheadline.weight(.medium))
-                .frame(maxWidth: .infinity)
+    private func promptText(for permission: MacPermission) -> AttributedString {
+        let raw: String
+        if coordinator.isLocalNetworkUnverifiable {
+            raw = PermissionL10n.string("guide.localNetwork.instruction")
+        } else if permission == .automation {
+            raw = PermissionL10n.automationInstruction(appName: coordinator.appName)
+        } else if permission.supportsDragToSettings {
+            raw = PermissionL10n.dragInstruction(
+                appName: coordinator.appName,
+                permissionTitle: permission.localizedTitle
+            )
+        } else {
+            raw = PermissionL10n.toggleInstruction(
+                appName: coordinator.appName,
+                permissionTitle: permission.localizedTitle
+            )
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .focusEffectDisabled()
-    }
-
-    private func startDragHintAnimationIfNeeded() {
-        guard !reduceMotion else {
-            dragArrowOffset = 0
-            return
-        }
-        dragArrowOffset = -2
-        withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-            dragArrowOffset = 2
-        }
+        return (try? AttributedString(markdown: raw)) ?? AttributedString(raw)
     }
 }
