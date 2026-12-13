@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Foundation
 import Observation
+import Speech
 
 /// Coordinates multi-permission onboarding progression, status polling, and completion callbacks.
 @MainActor
@@ -30,6 +31,8 @@ public final class PermissionGuideCoordinator {
     private let openSettingsHandler: @MainActor (MacPermission) -> Bool
     private let requestHandler: @MainActor (MacPermission) -> Bool
     private let requestMicrophoneAuthorization: @MainActor () async -> Bool
+    private let requestCameraAuthorization: @MainActor () async -> Bool
+    private let requestSpeechRecognitionAuthorization: @MainActor () async -> Bool
     private let autoOpenSettingsOnAdvance: Bool
     private let pollInterval: Duration
     private let onSystemPromptStateChange: (@MainActor (Bool) -> Void)?
@@ -56,6 +59,16 @@ public final class PermissionGuideCoordinator {
         requestMicrophoneAuthorization: @escaping @MainActor () async -> Bool = {
             await AVCaptureDevice.requestAccess(for: .audio)
         },
+        requestCameraAuthorization: @escaping @MainActor () async -> Bool = {
+            await AVCaptureDevice.requestAccess(for: .video)
+        },
+        requestSpeechRecognitionAuthorization: @escaping @MainActor () async -> Bool = {
+            await withCheckedContinuation { continuation in
+                SFSpeechRecognizer.requestAuthorization { status in
+                    continuation.resume(returning: status == .authorized)
+                }
+            }
+        },
         localNetworkRecovery: LocalNetworkRecovery? = nil,
         onSystemPromptStateChange: (@MainActor (Bool) -> Void)? = nil,
         onAllGranted: (@MainActor () -> Void)? = nil,
@@ -77,6 +90,8 @@ public final class PermissionGuideCoordinator {
         self.openSettingsHandler = openSettingsHandler
         self.requestHandler = requestHandler
         self.requestMicrophoneAuthorization = requestMicrophoneAuthorization
+        self.requestCameraAuthorization = requestCameraAuthorization
+        self.requestSpeechRecognitionAuthorization = requestSpeechRecognitionAuthorization
         self.onSystemPromptStateChange = onSystemPromptStateChange
         self.onAllGranted = onAllGranted
         self.onRetry = localNetworkRecovery?.retry
@@ -161,8 +176,8 @@ public final class PermissionGuideCoordinator {
         guard !isStopped, !isAwaitingSystemPrompt, permissions.indices.contains(index) else { return }
         currentIndex = index
         if openSettings, let permission = currentPermission {
-            if permission == .microphone, statusProvider(permission) == .notDetermined {
-                beginMicrophoneRequest()
+            if let asyncRequest = asyncPromptRequest(for: permission), statusProvider(permission) == .notDetermined {
+                beginAsyncPromptRequest(asyncRequest)
             } else {
                 _ = openSettingsHandler(permission)
             }
@@ -212,8 +227,8 @@ public final class PermissionGuideCoordinator {
     /// Opens System Settings for the current permission (and triggers native prompt if applicable).
     public func openCurrentSettings(requestFirst: Bool = false) {
         guard !isStopped, !isAwaitingSystemPrompt, let permission = currentPermission else { return }
-        if permission == .microphone, statusProvider(permission) == .notDetermined {
-            beginMicrophoneRequest()
+        if let asyncRequest = asyncPromptRequest(for: permission), statusProvider(permission) == .notDetermined {
+            beginAsyncPromptRequest(asyncRequest)
             return
         }
         if requestFirst {
@@ -271,8 +286,8 @@ public final class PermissionGuideCoordinator {
         if permission == .localNetwork, statusProvider(permission) == .unknown {
             return false
         }
-        if permission == .microphone, statusProvider(permission) == .notDetermined {
-            beginMicrophoneRequest()
+        if let asyncRequest = asyncPromptRequest(for: permission), statusProvider(permission) == .notDetermined {
+            beginAsyncPromptRequest(asyncRequest)
             return true
         }
         _ = requestHandler(permission)
@@ -280,12 +295,24 @@ public final class PermissionGuideCoordinator {
         return false
     }
 
-    private func beginMicrophoneRequest() {
+    private func asyncPromptRequest(for permission: MacPermission) -> (@MainActor () async -> Bool)? {
+        switch permission {
+        case .microphone:
+            return requestMicrophoneAuthorization
+        case .camera:
+            return requestCameraAuthorization
+        case .speechRecognition:
+            return requestSpeechRecognitionAuthorization
+        case .accessibility, .inputMonitoring, .screenRecording, .fullDiskAccess, .automation, .localNetwork:
+            return nil
+        }
+    }
+
+    private func beginAsyncPromptRequest(_ request: @escaping @MainActor () async -> Bool) {
         guard !isAwaitingSystemPrompt else { return }
         isAwaitingSystemPrompt = true
         microphoneRequestGeneration &+= 1
         let generation = microphoneRequestGeneration
-        let request = requestMicrophoneAuthorization
         onSystemPromptStateChange?(true)
         microphoneRequestTask = Task { [weak self] in
             _ = await request()

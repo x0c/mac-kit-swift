@@ -84,7 +84,33 @@ struct MacPermissionTests {
         #expect(MacPermission.screenRecording.supportsDragToSettings == true)
         #expect(MacPermission.fullDiskAccess.supportsDragToSettings == true)
         #expect(MacPermission.microphone.supportsDragToSettings == false)
+        #expect(MacPermission.camera.supportsDragToSettings == false)
+        #expect(MacPermission.speechRecognition.supportsDragToSettings == false)
+        #expect(MacPermission.automation.supportsDragToSettings == false)
         #expect(MacPermission.localNetwork.supportsDragToSettings == false)
+    }
+
+    @Test("AppBundlePasteboardWriter provides Finder-compatible bundle drag types")
+    func pasteboardWriterExportsFinderTypes() {
+        let appURL = URL(fileURLWithPath: "/Applications/NeatSwitch.app")
+        let writer = AppBundlePasteboardWriter(url: appURL)
+        let types = writer.writableTypes(for: .general)
+
+        #expect(types.contains(.fileURL))
+        #expect(types.contains(.URL))
+        #expect(types.contains(NSPasteboard.PasteboardType("NSFilenamesPboardType")))
+        #expect(types.contains(NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url")))
+        #expect(types.contains(.string))
+        #expect(writer.pasteboardPropertyList(forType: .fileURL) as? String == appURL.absoluteString)
+        #expect(writer.pasteboardPropertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] == [appURL.path])
+        #expect(writer.pasteboardPropertyList(forType: .string) as? String == appURL.path)
+    }
+
+    @Test("Camera, Speech Recognition, and Automation expose dedicated Settings anchors")
+    func newPermissionsSettingsAnchors() {
+        #expect(MacPermission.camera.systemSettingsURLs.first?.absoluteString.contains("Privacy_Camera") == true)
+        #expect(MacPermission.speechRecognition.systemSettingsURLs.first?.absoluteString.contains("Privacy_SpeechRecognition") == true)
+        #expect(MacPermission.automation.systemSettingsURLs.first?.absoluteString.contains("Privacy_Automation") == true)
     }
 
     @Test("Every permission has ordered System Settings fallback URLs")
@@ -751,5 +777,48 @@ struct MacPermissionGuideTests {
         first.refreshStatuses()
         #expect(firstGrantedCount == 0)
         #expect(guide.activeCoordinator === replacement)
+    }
+
+    @Test("Undecided camera and speech recognition await native prompt before revealing guide")
+    func undecidedCameraAndSpeechAwaitPrompt() async {
+        let box = MutablePermissionBox([.camera: .notDetermined, .speechRecognition: .notDetermined])
+        var openedSettings: [MacPermission] = []
+        var promptStates: [Bool] = []
+        var cameraRequests = 0
+        var speechRequests = 0
+        var allGrantedCount = 0
+
+        let coordinator = PermissionGuideCoordinator(
+            permissions: [.camera, .speechRecognition],
+            autoOpenSettingsOnAdvance: true,
+            statusProvider: { box.status(for: $0) },
+            openSettingsHandler: { openedSettings.append($0); return true },
+            requestHandler: { _ in false },
+            requestCameraAuthorization: {
+                cameraRequests += 1
+                box.statuses[.camera] = .granted
+                return true
+            },
+            requestSpeechRecognitionAuthorization: {
+                speechRequests += 1
+                box.statuses[.speechRecognition] = .granted
+                return true
+            },
+            onSystemPromptStateChange: { promptStates.append($0) },
+            onAllGranted: { allGrantedCount += 1 }
+        )
+
+        let pending = coordinator.startInitialPermission()
+        #expect(pending == true)
+        for _ in 0..<40 where !coordinator.isFinished {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(cameraRequests == 1)
+        #expect(speechRequests == 1)
+        #expect(openedSettings.isEmpty)
+        #expect(promptStates.contains(true))
+        #expect(coordinator.isFinished)
+        #expect(allGrantedCount == 1)
     }
 }

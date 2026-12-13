@@ -4,10 +4,14 @@
 "permission.screenRecording.title" = "Screen Recording";
 "permission.fullDiskAccess.title" = "Full Disk Access";
 "permission.microphone.title" = "Microphone";
+"permission.camera.title" = "Camera";
+"permission.speechRecognition.title" = "Speech Recognition";
+"permission.automation.title" = "Automation";
 "permission.localNetwork.title" = "Local Network";
 
 "guide.drag.instruction" = "Drag %@ into the %@ list in System Settings, then turn its switch on.";
 "guide.toggle.instruction" = "Open System Settings and turn on %1$@ access for %2$@.";
+"guide.automation.instruction" = "Open System Settings and enable Automation access under %@ (the entry appears after the first system prompt).";
 "guide.localNetwork.instruction" = "If local network access is blocked, check System Settings, then try the feature again.";
 "guide.drag.hint" = "Drag into System Settings";
 "guide.button.openSettings" = "Open System Settings";

@@ -16,6 +16,10 @@ enum PermissionL10n {
         String(format: string("guide.toggle.instruction"), permissionTitle, appName)
     }
 
+    static func automationInstruction(appName: String) -> String {
+        String(format: string("guide.automation.instruction"), appName)
+    }
+
     static func stepProgress(current: Int, total: Int) -> String {
         String(format: string("guide.step.progress"), current, total)
     }

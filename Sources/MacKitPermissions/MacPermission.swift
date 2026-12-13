@@ -3,6 +3,7 @@ import ApplicationServices
 import AVFoundation
 import CoreGraphics
 import Foundation
+import Speech
 
 /// Authorization state for a macOS system permission.
 public enum MacPermissionStatus: String, Sendable, Equatable {
@@ -24,6 +25,9 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
     case screenRecording
     case fullDiskAccess
     case microphone
+    case camera
+    case speechRecognition
+    case automation
     case localNetwork
 
     public var id: String { rawValue }
@@ -52,6 +56,12 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
             return PermissionL10n.string("permission.fullDiskAccess.title")
         case .microphone:
             return PermissionL10n.string("permission.microphone.title")
+        case .camera:
+            return PermissionL10n.string("permission.camera.title")
+        case .speechRecognition:
+            return PermissionL10n.string("permission.speechRecognition.title")
+        case .automation:
+            return PermissionL10n.string("permission.automation.title")
         case .localNetwork:
             return PermissionL10n.string("permission.localNetwork.title")
         }
@@ -70,6 +80,12 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
             return "internaldrive"
         case .microphone:
             return "mic.fill"
+        case .camera:
+            return "camera.fill"
+        case .speechRecognition:
+            return "waveform"
+        case .automation:
+            return "gearshape.2"
         case .localNetwork:
             return "network"
         }
@@ -80,7 +96,7 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
         switch self {
         case .accessibility, .inputMonitoring, .screenRecording, .fullDiskAccess:
             return true
-        case .microphone, .localNetwork:
+        case .microphone, .camera, .speechRecognition, .automation, .localNetwork:
             return false
         }
     }
@@ -108,6 +124,12 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
             anchors = ["Privacy_AllFiles"]
         case .microphone:
             anchors = ["Privacy_Microphone"]
+        case .camera:
+            anchors = ["Privacy_Camera"]
+        case .speechRecognition:
+            anchors = ["Privacy_SpeechRecognition"]
+        case .automation:
+            anchors = ["Privacy_Automation"]
         case .localNetwork:
             anchors = ["Privacy_LocalNetwork"]
         }
@@ -134,7 +156,11 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
         case .fullDiskAccess:
             return Self.probeFullDiskAccessStatus()
         case .microphone:
-            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            return Self.mapAVAuthorizationStatus(AVCaptureDevice.authorizationStatus(for: .audio))
+        case .camera:
+            return Self.mapAVAuthorizationStatus(AVCaptureDevice.authorizationStatus(for: .video))
+        case .speechRecognition:
+            switch SFSpeechRecognizer.authorizationStatus() {
             case .authorized:
                 return .granted
             case .denied, .restricted:
@@ -144,6 +170,10 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
             @unknown default:
                 return .unknown
             }
+        case .automation:
+            // Automation (Apple Events) authorization is scoped per target app bundle identifier;
+            // callers should evaluate their specific target with `AEDeterminePermissionToAutomateTarget`.
+            return .unknown
         case .localNetwork:
             // macOS does not provide a synchronous non-prompting API to query Local Network trust.
             return .unknown
@@ -158,9 +188,9 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
     /// Requests the permission via native macOS APIs when the OS provides a direct prompt.
     ///
     /// Returns `true` if the permission is immediately granted. For an undecided
-    /// microphone, this starts an asynchronous system prompt and returns `false`
-    /// before the person responds; that value is not a denial. Use
-    /// `MacPermissionGuide` or await the native request before presenting recovery.
+    /// microphone, camera, or speech recognition permission, this starts an asynchronous
+    /// system prompt and returns `false` before the person responds; that value is not a denial.
+    /// Use `MacPermissionGuide` or await the native request before presenting recovery.
     @MainActor
     @discardableResult
     public func requestIfApplicable() -> Bool {
@@ -178,7 +208,19 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
                 AVCaptureDevice.requestAccess(for: .audio) { _ in }
             }
             return current.isGranted
-        case .fullDiskAccess, .localNetwork:
+        case .camera:
+            let current = status
+            if current == .notDetermined {
+                AVCaptureDevice.requestAccess(for: .video) { _ in }
+            }
+            return current.isGranted
+        case .speechRecognition:
+            let current = status
+            if current == .notDetermined {
+                SFSpeechRecognizer.requestAuthorization { _ in }
+            }
+            return current.isGranted
+        case .fullDiskAccess, .automation, .localNetwork:
             return isGranted
         }
     }
@@ -193,6 +235,19 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
             }
         }
         return false
+    }
+
+    private static func mapAVAuthorizationStatus(_ status: AVAuthorizationStatus) -> MacPermissionStatus {
+        switch status {
+        case .authorized:
+            return .granted
+        case .denied, .restricted:
+            return .denied
+        case .notDetermined:
+            return .notDetermined
+        @unknown default:
+            return .unknown
+        }
     }
 
     private static func probeFullDiskAccessStatus() -> MacPermissionStatus {

@@ -2,8 +2,10 @@ import AppKit
 import SwiftUI
 
 /// Non-activating floating panel that stays visible beside System Settings without stealing focus.
+/// Contains only buttons and the draggable app card (no `NSSwitch`), so keeping `canBecomeKey = false`
+/// lets System Settings remain focused and ready to receive app drops.
 private final class NonActivatingGuidePanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
@@ -75,8 +77,15 @@ public final class PermissionGuideWindowController: NSObject, NSWindowDelegate {
             return panel
         }
 
-        let rootView = PermissionGuideView(coordinator: coordinator, appIcon: appIcon)
+        let rootView = PermissionGuideView(
+            coordinator: coordinator,
+            appIcon: appIcon,
+            onDragStateChange: { [weak self] isDragging in
+                self?.setDraggingPassthrough(isDragging)
+            }
+        )
         let hostingController = NSHostingController(rootView: rootView)
+        hostingController.sizingOptions = []
         let fittingSize = hostingController.view.fittingSize
         let initialSize = CGSize(
             width: max(fittingSize.width, 312),
@@ -103,6 +112,17 @@ public final class PermissionGuideWindowController: NSObject, NSWindowDelegate {
 
         self.panel = panel
         return panel
+    }
+
+    /// Makes the floating guide temporarily mouse-transparent while dragging the app bundle
+    /// so drops into System Settings underneath are never intercepted by the guide window.
+    func setDraggingPassthrough(_ isDragging: Bool) {
+        guard let panel else { return }
+        panel.ignoresMouseEvents = isDragging
+        panel.alphaValue = isDragging ? 0.72 : 1.0
+        if !isDragging {
+            panel.orderFrontRegardless()
+        }
     }
 
     private func startTrackingSettingsWindow() {

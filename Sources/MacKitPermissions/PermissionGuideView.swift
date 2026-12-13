@@ -5,15 +5,18 @@ import SwiftUI
 public struct PermissionGuideView: View {
     @Bindable private var coordinator: PermissionGuideCoordinator
     private let appIcon: NSImage
+    private let onDragStateChange: (Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragArrowOffset: CGFloat = 0
 
     public init(
         coordinator: PermissionGuideCoordinator,
-        appIcon: NSImage = NSApp?.applicationIconImage ?? NSImage(named: NSImage.applicationIconName) ?? NSImage()
+        appIcon: NSImage = NSApp?.applicationIconImage ?? NSImage(named: NSImage.applicationIconName) ?? NSImage(),
+        onDragStateChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.coordinator = coordinator
         self.appIcon = appIcon
+        self.onDragStateChange = onDragStateChange
     }
 
     public var body: some View {
@@ -137,6 +140,8 @@ public struct PermissionGuideView: View {
         let copy: String
         if coordinator.isLocalNetworkUnverifiable {
             copy = PermissionL10n.string("guide.localNetwork.instruction")
+        } else if permission == .automation {
+            copy = PermissionL10n.automationInstruction(appName: coordinator.appName)
         } else if permission.supportsDragToSettings {
             copy = PermissionL10n.dragInstruction(
                 appName: coordinator.appName,
@@ -156,61 +161,51 @@ public struct PermissionGuideView: View {
     }
 
     private func draggableAppCard(for permission: MacPermission) -> some View {
-        HStack(spacing: 12) {
-            Image(nsImage: appIcon)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(coordinator.appName)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                HStack(spacing: 4) {
-                    Text(PermissionL10n.string("guide.drag.hint"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Image(systemName: "arrow.left.and.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .offset(x: reduceMotion ? 0 : dragArrowOffset)
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .onDrag {
-            let provider = NSItemProvider(object: coordinator.appBundleURL as NSURL)
-            provider.suggestedName = coordinator.appName
-            return provider
-        } preview: {
-            HStack(spacing: 8) {
+        AppBundleDragView(
+            url: coordinator.appBundleURL,
+            appIcon: appIcon,
+            onDragStateChange: onDragStateChange
+        ) {
+            HStack(spacing: 12) {
                 Image(nsImage: appIcon)
                     .resizable()
-                    .frame(width: 36, height: 36)
-                Text(coordinator.appName)
-                    .font(.body.weight(.medium))
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(coordinator.appName)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    HStack(spacing: 4) {
+                        Text(PermissionL10n.string("guide.drag.hint"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Image(systemName: "arrow.left.and.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .offset(x: reduceMotion ? 0 : dragArrowOffset)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.tertiary)
             }
-            .padding(8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 3]))
+            )
         }
         .accessibilityLabel("\(coordinator.appName), \(PermissionL10n.string("guide.drag.hint"))")
     }

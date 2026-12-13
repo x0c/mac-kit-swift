@@ -4,10 +4,14 @@
 "permission.screenRecording.title" = "录屏与系统录音";
 "permission.fullDiskAccess.title" = "完全磁盘访问权限";
 "permission.microphone.title" = "麦克风";
+"permission.camera.title" = "摄像头";
+"permission.speechRecognition.title" = "语音识别";
+"permission.automation.title" = "自动化";
 "permission.localNetwork.title" = "本地网络";
 
 "guide.drag.instruction" = "将 %@ 拖入系统设置的「%@」列表中，并开启开关。";
 "guide.toggle.instruction" = "打开系统设置，为 %2$@ 开启「%1$@」权限开关。";
+"guide.automation.instruction" = "在系统设置的「自动化」列表中展开 %@ 并开启对应开关（需先触发一次系统弹窗后才会出现在列表中）。";
 "guide.localNetwork.instruction" = "如果本地网络访问被阻止，请在系统设置中检查权限，再重新尝试该功能。";
 "guide.drag.hint" = "拖入系统设置";
 "guide.button.openSettings" = "打开系统设置";
