@@ -90,7 +90,7 @@ struct MacPermissionTests {
         #expect(MacPermission.localNetwork.supportsDragToSettings == false)
     }
 
-    @Test("AppBundlePasteboardWriter provides Finder-compatible bundle drag types")
+    @Test("AppBundlePasteboardWriter provides Finder-compatible valid UTI bundle drag types")
     func pasteboardWriterExportsFinderTypes() {
         let appURL = URL(fileURLWithPath: "/Applications/NeatSwitch.app")
         let writer = AppBundlePasteboardWriter(url: appURL)
@@ -98,11 +98,10 @@ struct MacPermissionTests {
 
         #expect(types.contains(.fileURL))
         #expect(types.contains(.URL))
-        #expect(types.contains(NSPasteboard.PasteboardType("NSFilenamesPboardType")))
+        #expect(!types.contains(NSPasteboard.PasteboardType("NSFilenamesPboardType")))
         #expect(types.contains(NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url")))
         #expect(types.contains(.string))
         #expect(writer.pasteboardPropertyList(forType: .fileURL) as? String == appURL.absoluteString)
-        #expect(writer.pasteboardPropertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] == [appURL.path])
         #expect(writer.pasteboardPropertyList(forType: .string) as? String == appURL.path)
     }
 

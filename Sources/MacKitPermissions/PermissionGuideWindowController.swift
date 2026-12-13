@@ -88,7 +88,7 @@ public final class PermissionGuideWindowController: NSObject, NSWindowDelegate {
         hostingController.sizingOptions = []
         let fittingSize = hostingController.view.fittingSize
         let initialSize = CGSize(
-            width: max(fittingSize.width, 312),
+            width: max(fittingSize.width, 344),
             height: max(fittingSize.height, 180)
         )
 

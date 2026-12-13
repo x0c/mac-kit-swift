@@ -17,7 +17,6 @@ public final class AppBundlePasteboardWriter: NSObject, NSPasteboardWriting {
         [
             .fileURL,
             .URL,
-            NSPasteboard.PasteboardType("NSFilenamesPboardType"),
             NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url"),
             .string
         ]
@@ -27,8 +26,6 @@ public final class AppBundlePasteboardWriter: NSObject, NSPasteboardWriting {
         switch type {
         case .fileURL, .URL, NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url"):
             return url.absoluteString
-        case NSPasteboard.PasteboardType("NSFilenamesPboardType"):
-            return [url.path]
         case .string:
             return url.path
         default:

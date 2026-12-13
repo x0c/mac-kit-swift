@@ -41,7 +41,7 @@ public struct PermissionGuideView: View {
             }
         }
         .padding(18)
-        .frame(width: 312)
+        .frame(width: 344)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -72,7 +72,8 @@ public struct PermissionGuideView: View {
                     Text(permission.localizedTitle)
                         .font(.headline)
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if coordinator.permissions.count > 1 {
                         Text(PermissionL10n.stepProgress(
@@ -103,35 +104,38 @@ public struct PermissionGuideView: View {
     }
 
     private var stepChecklistSection: some View {
-        HStack(spacing: 6) {
-            ForEach(Array(coordinator.permissions.enumerated()), id: \.element.id) { index, permission in
-                let isGranted = coordinator.statuses[permission]?.isGranted == true
-                let isCurrent = index == coordinator.currentIndex
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(coordinator.permissions.enumerated()), id: \.element.id) { index, permission in
+                    let isGranted = coordinator.statuses[permission]?.isGranted == true
+                    let isCurrent = index == coordinator.currentIndex
 
-                Button {
-                    let shouldOpenSettings = permission != .localNetwork
-                        || coordinator.statuses[permission] != .unknown
-                    coordinator.selectPermission(at: index, openSettings: shouldOpenSettings)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: isGranted ? "checkmark.circle.fill" : permission.symbolName)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(isGranted ? Color.green : (isCurrent ? Color.accentColor : Color.secondary))
+                    Button {
+                        let shouldOpenSettings = permission != .localNetwork
+                            || coordinator.statuses[permission] != .unknown
+                        coordinator.selectPermission(at: index, openSettings: shouldOpenSettings)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: isGranted ? "checkmark.circle.fill" : permission.symbolName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(isGranted ? Color.green : (isCurrent ? Color.accentColor : Color.secondary))
 
-                        Text(permission.localizedTitle)
-                            .font(.caption.weight(isCurrent ? .semibold : .regular))
-                            .foregroundStyle(isCurrent ? .primary : .secondary)
-                            .lineLimit(1)
+                            Text(permission.localizedTitle)
+                                .font(.caption.weight(isCurrent ? .semibold : .regular))
+                                .foregroundStyle(isCurrent ? .primary : .secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(isCurrent ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+                        )
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(isCurrent ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
-                    )
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
                 }
-                .buttonStyle(.plain)
-                .focusEffectDisabled()
             }
         }
     }
