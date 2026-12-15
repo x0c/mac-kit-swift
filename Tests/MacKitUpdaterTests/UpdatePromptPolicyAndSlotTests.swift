@@ -60,6 +60,25 @@ final class UpdatePromptPolicyAndSlotTests: XCTestCase {
         XCTAssertTrue(summary?.hasSuffix("…") == true)
     }
 
+    func testSummaryExtractorSelectsBilingualSectionByPreferredLanguage() {
+        let bilingual = """
+        # NeatGit 0.2.0
+
+        ### Changed
+        - Native diff preview renders without WebKit.
+        - Faster repository switching.
+
+        ### 简体中文
+        - 原生差异预览不再依赖 WebKit。
+        - 切换仓库响应更快。
+        """
+        let zh = UpdatePromptSummaryExtractor.extract(from: bilingual, preferChinese: true)
+        XCTAssertEqual(zh, "原生差异预览不再依赖 WebKit。 · 切换仓库响应更快。")
+
+        let en = UpdatePromptSummaryExtractor.extract(from: bilingual, preferChinese: false)
+        XCTAssertEqual(en, "Native diff preview renders without WebKit. · Faster repository switching.")
+    }
+
     // MARK: - UpdateToastPlacement
 
     func testPlacementAnchorsBottomRightAndRespectsStackOffset() {

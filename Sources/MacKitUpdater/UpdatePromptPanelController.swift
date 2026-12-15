@@ -8,10 +8,27 @@ private final class NonActivatingUpdatePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Ensures SwiftUI buttons inside the non-activating panel trigger on the first click even while another app is active.
+/// Ensures SwiftUI buttons inside the non-activating panel trigger on the first click even while another app is active,
+/// and keeps the hosting layer transparent so macOS 26+ Liquid Glass samples the real desktop behind the panel.
 private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        configureTransparentLayer()
+    }
+
+    override func layout() {
+        super.layout()
+        configureTransparentLayer()
+    }
+
+    private func configureTransparentLayer() {
+        wantsLayer = true
+        layer?.isOpaque = false
+        layer?.backgroundColor = NSColor.clear.cgColor
     }
 }
 
@@ -188,15 +205,17 @@ public final class UpdatePromptPanelController: UpdatePromptPresenting {
 
         let hostingView = FirstMouseHostingView(rootView: cardView)
         let fitting = hostingView.fittingSize
-        let cardSize = CGSize(
-            width: max(336, fitting.width),
-            height: max(92, fitting.height)
+        let margin = UpdatePromptCardView.shadowMargin
+        let panelSize = CGSize(
+            width: max(UpdatePromptCardView.cardWidth + margin * 2, fitting.width),
+            height: max(96 + margin * 2, fitting.height)
         )
+        let visibleCardHeight = max(84, panelSize.height - margin * 2)
 
         let acquisition = slotRegistry.acquire(
             token: slotToken,
             bundleID: bundleIdentifier,
-            height: cardSize.height
+            height: visibleCardHeight
         )
         guard case .acquired(let stackOffsetBelow) = acquisition else {
             scheduleDeferredRetry()
@@ -210,11 +229,12 @@ public final class UpdatePromptPanelController: UpdatePromptPresenting {
         activeInfo = request.info
 
         let visibleFrame = primaryVisibleFrameProvider()
-        let finalFrame = UpdateToastPlacement.frame(
-            cardSize: cardSize,
+        let visibleCardFrame = UpdateToastPlacement.frame(
+            cardSize: CGSize(width: panelSize.width - margin * 2, height: visibleCardHeight),
             stackOffsetBelow: stackOffsetBelow,
             primaryVisibleFrame: visibleFrame
         )
+        let finalFrame = visibleCardFrame.insetBy(dx: -margin, dy: -margin)
 
         let targetPanel = ensurePanel(initialFrame: finalFrame)
         isDismissing = false
@@ -253,7 +273,7 @@ public final class UpdatePromptPanelController: UpdatePromptPresenting {
         )
         created.isOpaque = false
         created.backgroundColor = .clear
-        created.hasShadow = true
+        created.hasShadow = false
         created.level = .floating
         created.isFloatingPanel = true
         created.hidesOnDeactivate = false
@@ -281,11 +301,17 @@ public final class UpdatePromptPanelController: UpdatePromptPresenting {
     private func reflowVisiblePanel(animated: Bool) {
         guard isVisible, let panel, hasAcquiredSlot else { return }
         let offset = slotRegistry.currentOffset(for: slotToken) ?? 0
-        let targetFrame = UpdateToastPlacement.frame(
-            cardSize: panel.frame.size,
+        let margin = UpdatePromptCardView.shadowMargin
+        let visibleCardSize = CGSize(
+            width: max(UpdatePromptCardView.cardWidth, panel.frame.width - margin * 2),
+            height: max(84, panel.frame.height - margin * 2)
+        )
+        let visibleCardFrame = UpdateToastPlacement.frame(
+            cardSize: visibleCardSize,
             stackOffsetBelow: offset,
             primaryVisibleFrame: primaryVisibleFrameProvider()
         )
+        let targetFrame = visibleCardFrame.insetBy(dx: -margin, dy: -margin)
         guard abs(panel.frame.origin.x - targetFrame.origin.x) > 0.5
             || abs(panel.frame.origin.y - targetFrame.origin.y) > 0.5
         else {

@@ -140,9 +140,14 @@ public final class UpdateSnoozeStore: @unchecked Sendable {
     }
 }
 
-/// Extracts a concise plain-text release summary (up to ~140 chars) from Sparkle HTML/text descriptions.
+/// Extracts a concise plain-text release summary (up to ~140 chars) from Sparkle HTML/text/Markdown descriptions.
+/// Automatically selects the Chinese or English section in bilingual release notes based on preferred language.
 public enum UpdatePromptSummaryExtractor {
-    public static func extract(from rawDescription: String?, maxLength: Int = 140) -> String? {
+    public static func extract(
+        from rawDescription: String?,
+        maxLength: Int = 140,
+        preferChinese: Bool = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+    ) -> String? {
         guard let rawDescription, !rawDescription.isEmpty else { return nil }
 
         // Remove <style> / <script> blocks before stripping remaining tags.
@@ -177,10 +182,16 @@ public enum UpdatePromptSummaryExtractor {
             cleaned = cleaned.replacingOccurrences(of: entity, with: replacement)
         }
 
-        let lines = cleaned
+        let rawLines = cleaned
             .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        let scopedLines = selectLanguageSection(from: rawLines, preferChinese: preferChinese)
+
+        let lines = scopedLines
             .map { line -> String in
-                var trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                var trimmed = line
                 // Strip leading markdown heading / bullet prefixes.
                 trimmed = trimmed.replacingOccurrences(
                     of: "^(#{1,6}\\s+|[-*•]\\s+)",
@@ -205,6 +216,28 @@ public enum UpdatePromptSummaryExtractor {
         return String(joined[..<endIndex]).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
     }
 
+    private static func selectLanguageSection(from lines: [String], preferChinese: Bool) -> [String] {
+        guard let zhHeadingIndex = lines.firstIndex(where: isChineseSectionHeading) else {
+            return lines
+        }
+        if preferChinese {
+            let after = Array(lines.dropFirst(zhHeadingIndex + 1))
+            return after.isEmpty ? lines : after
+        } else {
+            let before = Array(lines.prefix(zhHeadingIndex))
+            return before.isEmpty ? lines : before
+        }
+    }
+
+    private static func isChineseSectionHeading(_ line: String) -> Bool {
+        let stripped = line.replacingOccurrences(
+            of: "^#{1,6}\\s*",
+            with: "",
+            options: .regularExpression
+        ).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return stripped == "简体中文" || stripped == "中文" || stripped == "中文说明" || stripped == "chinese"
+    }
+
     private static func isBoilerplateHeading(_ line: String) -> Bool {
         let lower = line.lowercased()
         let ignored = [
@@ -213,6 +246,15 @@ public enum UpdatePromptSummaryExtractor {
             "release notes",
             "changelog",
             "changes",
+            "changed",
+            "added",
+            "fixed",
+            "improved",
+            "new",
+            "known trade-off",
+            "known issues",
+            "简体中文",
+            "中文",
             "更新日志",
             "更新内容",
             "版本说明"
@@ -220,8 +262,11 @@ public enum UpdatePromptSummaryExtractor {
         if ignored.contains(lower) {
             return true
         }
-        // Skip bare version-only headings like "v1.2.3" or "Version 1.2.3".
-        return lower.range(of: "^(v|version\\s+)?\\d+(\\.\\d+)+([\\s\\-].*)?$", options: .regularExpression) != nil
-            && line.count <= 24
+        // Skip bare version headings like "v1.2.3", "Version 1.2.3", or "NeatGit 0.1.2".
+        if lower.range(of: "^([a-z0-9._\\-\\s]{0,20}\\s+)?v?\\d+(\\.\\d+)+([\\s\\-].*)?$", options: .regularExpression) != nil
+            && line.count <= 28 {
+            return true
+        }
+        return false
     }
 }

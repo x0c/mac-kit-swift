@@ -1,9 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// Compact native floating update card rendered at the bottom-right of the primary display.
-/// Follows the restrained material card aesthetic of `MacKitPermissions` with zero focus rings.
+/// Modern macOS 26 Tahoe Liquid Glass floating update card rendered at the bottom-right of the primary display.
+/// Uses true desktop-sampling Liquid Glass on macOS 26+ (with Reduce Transparency solid fallback and
+/// behind-window vibrancy on macOS 14–15), concentric capsule actions, and an editorial two-column layout.
 public struct UpdatePromptCardView: View {
+    public static let cardWidth: CGFloat = 348
+    public static let cornerRadius: CGFloat = 22
+    public static let shadowMargin: CGFloat = 12
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
+
     public let info: UpdatePromptInfo
     public let appIcon: NSImage
     public let onUpdate: () -> Void
@@ -25,69 +33,91 @@ public struct UpdatePromptCardView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            headerRow
+        let cardShape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
 
-            if let summary = info.summary, !summary.isEmpty {
-                Text(summary)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            actionRow
-        }
-        .padding(14)
-        .frame(width: 336)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-        )
-        .focusEffectDisabled()
+        cardContent
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(width: Self.cardWidth)
+            // Keep transparent glass areas hit-testable so clicks never pass through to windows below.
+            .background { cardShape.fill(.black.opacity(0.001)) }
+            .modifier(UpdateCardSurfaceModifier(shape: cardShape, reduceTransparency: reduceTransparency, colorScheme: colorScheme))
+            .padding(Self.shadowMargin)
+            .focusEffectDisabled()
     }
 
-    private var headerRow: some View {
-        HStack(alignment: .top, spacing: 8) {
-            HStack(alignment: .center, spacing: 10) {
-                Image(nsImage: appIcon)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 36, height: 36)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .accessibilityHidden(true)
+    private var cardContent: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(nsImage: appIcon)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 42, height: 42)
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.32 : 0.14), radius: 5, y: 2)
+                .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(UpdaterL10n.promptTitle(appName: info.appDisplayName))
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+            VStack(alignment: .leading, spacing: 8) {
+                headerBlock
 
-                    Text(UpdaterL10n.versionLine(current: info.currentVersion, target: info.targetDisplayVersion))
+                if let summary = info.summary, !summary.isEmpty {
+                    Text(summary)
                         .font(.system(size: 12))
-                        .monospacedDigit()
+                        .lineSpacing(2)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+
+                actionRow
+                    .padding(.top, 2)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var headerBlock: some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(UpdaterL10n.promptTitle(appName: info.appDisplayName))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                versionPill
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Button(action: onClose) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 16, weight: .regular))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Circle())
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(UpdateCloseButtonStyle())
             .focusEffectDisabled()
             .help(UpdaterL10n.close)
             .accessibilityLabel(UpdaterL10n.close)
         }
+    }
+
+    private var versionPill: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(info.isDownloadedReadyToInstall ? Color.green : Color.accentColor)
+                .frame(width: 5.5, height: 5.5)
+                .accessibilityHidden(true)
+
+            Text(UpdaterL10n.versionLine(current: info.currentVersion, target: info.targetDisplayVersion))
+                .font(.system(size: 11, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2.5)
+        .background(
+            Capsule()
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06))
+        )
     }
 
     private var actionRow: some View {
@@ -95,12 +125,18 @@ public struct UpdatePromptCardView: View {
             Spacer(minLength: 0)
 
             Button(UpdaterL10n.later, action: onLater)
-                .buttonStyle(UpdatePromptActionButtonStyle(prominent: false))
+                .buttonStyle(UpdateGhostCapsuleButtonStyle())
                 .focusEffectDisabled()
 
-            Button(primaryActionTitle, action: onUpdate)
-                .buttonStyle(UpdatePromptActionButtonStyle(prominent: true))
-                .focusEffectDisabled()
+            Button(action: onUpdate) {
+                HStack(spacing: 5) {
+                    Image(systemName: info.isDownloadedReadyToInstall ? "arrow.clockwise" : "arrow.down.circle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(primaryActionTitle)
+                }
+            }
+            .buttonStyle(UpdateProminentCapsuleButtonStyle())
+            .focusEffectDisabled()
         }
     }
 
@@ -109,44 +145,162 @@ public struct UpdatePromptCardView: View {
     }
 }
 
-/// Keeps prominent accent hierarchy intact inside non-key floating panels,
-/// where AppKit's `.borderedProminent` otherwise collapses to neutral gray.
-private struct UpdatePromptActionButtonStyle: ButtonStyle {
-    let prominent: Bool
+private struct UpdateCardSurfaceModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let reduceTransparency: Bool
+    let colorScheme: ColorScheme
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            let glass: Glass = {
+                if reduceTransparency {
+                    return .identity
+                }
+                if colorScheme == .light {
+                    // Keep Light-mode floating glass luminous and high-contrast even over dark wallpapers
+                    // or in non-key panels without sacrificing real Liquid Glass refraction.
+                    return .regular.tint(Color.white.opacity(0.62))
+                }
+                return .regular.tint(Color(white: 0.10).opacity(0.32))
+            }()
+
+            content
+                .glassEffect(glass, in: shape)
+                .background(
+                    reduceTransparency ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)) : AnyShapeStyle(.clear),
+                    in: shape
+                )
+                .overlay {
+                    if reduceTransparency {
+                        shape.strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
+                    }
+                }
+                .shadow(
+                    color: .black.opacity(colorScheme == .dark ? 0.34 : 0.14),
+                    radius: 10,
+                    y: 4
+                )
+        } else {
+            content
+                .background {
+                    BehindWindowMaterialView(material: .popover, blendingMode: .behindWindow)
+                        .clipShape(shape)
+                }
+                .overlay {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.18 : 0.65),
+                                Color.primary.opacity(0.10)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.75
+                    )
+                }
+                .shadow(
+                    color: .black.opacity(colorScheme == .dark ? 0.38 : 0.16),
+                    radius: 10,
+                    y: 4
+                )
+        }
+    }
+}
+
+private struct BehindWindowMaterialView: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+    let blendingMode: NSVisualEffectView.BlendingMode
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blendingMode
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.blendingMode = blendingMode
+        nsView.state = .active
+    }
+}
+
+private struct UpdateCloseButtonStyle: ButtonStyle {
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12.5, weight: prominent ? .medium : .regular))
-            .foregroundStyle(prominent ? Color.white : Color.primary)
+            .foregroundStyle(isHovered ? Color.primary : Color.secondary)
+            .frame(width: 22, height: 22)
+            .background(
+                Circle()
+                    .fill(Color.primary.opacity(configuration.isPressed ? 0.18 : (isHovered ? 0.11 : 0.05)))
+            )
+            .contentShape(Circle())
+            .onHover { isHovered = $0 }
+            .animation(.easeOut(duration: 0.12), value: isHovered)
+            .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
+    }
+}
+
+private struct UpdateGhostCapsuleButtonStyle: ButtonStyle {
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(isHovered ? Color.primary : Color.secondary)
             .padding(.horizontal, 12)
             .frame(height: 26)
-            .background(backgroundFill(isPressed: configuration.isPressed), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: prominent ? 0 : 0.5)
+            .background(
+                Capsule()
+                    .fill(Color.primary.opacity(configuration.isPressed ? 0.16 : (isHovered ? 0.09 : 0.0)))
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .onHover { hovering in
-                isHovered = hovering
-            }
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .contentShape(Capsule())
+            .onHover { isHovered = $0 }
             .animation(.easeOut(duration: 0.12), value: isHovered)
+            .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
     }
+}
 
-    private func backgroundFill(isPressed: Bool) -> Color {
-        if prominent {
-            if isPressed { return Color.accentColor.opacity(0.78) }
-            if isHovered { return Color.accentColor.opacity(0.90) }
-            return Color.accentColor
-        } else {
-            if isPressed { return Color.primary.opacity(0.16) }
-            if isHovered { return Color.primary.opacity(0.12) }
-            return Color.primary.opacity(0.08)
-        }
-    }
+/// Concentric prominent capsule CTA that preserves crisp accent hierarchy inside non-key floating panels.
+private struct UpdateProminentCapsuleButtonStyle: ButtonStyle {
+    @State private var isHovered = false
 
-    private var borderColor: Color {
-        Color.primary.opacity(0.10)
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 13)
+            .frame(height: 26)
+            .background {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .overlay {
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(configuration.isPressed ? 0.0 : (isHovered ? 0.22 : 0.15)),
+                                        Color.clear
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                    }
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
+                    }
+                    .brightness(configuration.isPressed ? -0.08 : (isHovered ? 0.04 : 0))
+            }
+            .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+            .contentShape(Capsule())
+            .onHover { isHovered = $0 }
+            .animation(.easeOut(duration: 0.12), value: isHovered)
+            .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
     }
 }
