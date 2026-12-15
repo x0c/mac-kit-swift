@@ -1,0 +1,9 @@
+"update.prompt.title" = "%@ Update Available";
+"update.prompt.version.change" = "%1$@ → %2$@";
+"update.prompt.version.single" = "Version %@";
+"update.prompt.button.update" = "Update Now";
+"update.prompt.button.restartToUpdate" = "Restart to Update";
+"update.prompt.button.later" = "Later";
+"update.prompt.button.close" = "Close";
+"update.notification.title" = "%@ Update Available";
+"update.notification.body" = "Version %@ is available. Click to view update details.";

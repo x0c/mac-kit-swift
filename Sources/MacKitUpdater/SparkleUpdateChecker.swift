@@ -1,37 +1,67 @@
+import AppKit
 import Foundation
 import MacKitCore
+import Observation
 import Sparkle
+
+/// Internal delegate proxy used when the host supplies `onWillInstallUpdate` without a custom `SPUUpdaterDelegate`.
+@MainActor
+private final class SimpleInstallLifecycleDelegate: NSObject, SPUUpdaterDelegate {
+    var onWillInstallUpdate: (@MainActor () -> Void)?
+
+    func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
+        onWillInstallUpdate?()
+    }
+
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        onWillInstallUpdate?()
+    }
+}
 
 /// Sparkle 适配。没有公开更新源的应用不要依赖本单元，改用 `PersonalBuildUpdateChecker`。
 ///
-/// 默认无参初始化与历史行为一致：立即 `startingUpdater`，两委托为 nil。
-/// 菜单栏与混合应用可通过 `gentleReminderMode` 启用温和更新提醒（系统通知 + 可观察版本状态）；
-/// 缺 feed+key 时不要启动的产品打开 `requiresFeedConfiguration`。
+/// v0.8.0 起默认启用统一主动更新策略：
+/// - 启动后异步检查（冷启动延后 4s / 登录项延后 45s，10 分钟防重节流）+ 4 小时后台定检 + 休眠唤醒补检；
+/// - 后台发现新版本时在主屏右下角弹出非激活浮动卡片，同时维护可观察 `availability` 与 KVO 桥接设置属性；
+/// - 用户点击「立即更新」后激活应用并拉起 Sparkle 标准详情与安装流。
 @MainActor
+@Observable
 public final class SparkleUpdateChecker: NSObject {
     public let availability: UpdateAvailabilityState
-    public let gentleReminder: GentleUpdateReminderCoordinator?
-    private let controller: SPUStandardUpdaterController?
+    @ObservationIgnored public let gentleReminder: GentleUpdateReminderCoordinator?
 
-    /// - Parameters:
-    ///   - startingUpdater: 是否在创建控制器时立即启动 Sparkle（默认 true）。
-    ///   - updaterDelegate: 可选 `SPUUpdaterDelegate`（如安装前收尾）；库不实现具体收尾。
-    ///   - userDriverDelegate: 可选自定义 `SPUStandardUserDriverDelegate`；传入后会覆盖 `gentleReminderMode`。
-    ///   - requiresFeedConfiguration: 为 true 时仅当 Info.plist 同时具备非空 `SUFeedURL` 与 `SUPublicEDKey` 才创建控制器，否则 `controller` 为 nil，避免启动失败弹窗。
-    ///   - gentleReminderMode: 当未提供自定义 `userDriverDelegate` 时，启用内置温和更新提醒协调器（系统通知 + `availability`）。
-    ///   - availability: 外部传入的可观察版本状态容器，默认新建独立实例。
+    public private(set) var canCheckForUpdates = false
+    public private(set) var automaticallyChecksForUpdates = true
+    public private(set) var automaticallyDownloadsUpdates = false
+    public private(set) var allowsAutomaticUpdates = true
+
+    /// Optional install/relaunch cleanup hook used when no custom `updaterDelegate` is supplied.
+    @ObservationIgnored
+    public var onWillInstallUpdate: (@MainActor () -> Void)? {
+        get { installDelegate?.onWillInstallUpdate }
+        set { installDelegate?.onWillInstallUpdate = newValue }
+    }
+
+    @ObservationIgnored private let controller: SPUStandardUpdaterController?
+    @ObservationIgnored private let installDelegate: SimpleInstallLifecycleDelegate?
+    @ObservationIgnored private var scheduler: UpdateCheckScheduler?
+    @ObservationIgnored private var kvoObservations: [NSKeyValueObservation] = []
+
+    /// Primary initializer using the unified `UpdateReminderPolicy` (default: bottom-right floating toast + async checks).
     public init(
         startingUpdater: Bool = true,
         updaterDelegate: (any SPUUpdaterDelegate)? = nil,
         userDriverDelegate: (any SPUStandardUserDriverDelegate)? = nil,
         requiresFeedConfiguration: Bool = false,
-        gentleReminderMode: GentleUpdatePresentationMode? = nil,
-        availability: UpdateAvailabilityState = UpdateAvailabilityState()
+        reminderPolicy: UpdateReminderPolicy? = .floatingToast(),
+        availability: UpdateAvailabilityState = UpdateAvailabilityState(),
+        onWillInstallUpdate: (@MainActor () -> Void)? = nil
     ) {
         self.availability = availability
         if requiresFeedConfiguration, !Self.hasUsableSparkleConfiguration() {
             self.gentleReminder = nil
             self.controller = nil
+            self.installDelegate = nil
             super.init()
             return
         }
@@ -41,9 +71,9 @@ public final class SparkleUpdateChecker: NSObject {
         if let userDriverDelegate {
             coordinator = nil
             resolvedUserDriverDelegate = userDriverDelegate
-        } else if let gentleReminderMode {
+        } else if let reminderPolicy {
             let reminder = GentleUpdateReminderCoordinator(
-                mode: gentleReminderMode,
+                policy: reminderPolicy,
                 availability: availability
             )
             coordinator = reminder
@@ -53,16 +83,88 @@ public final class SparkleUpdateChecker: NSObject {
             resolvedUserDriverDelegate = nil
         }
 
+        let internalDelegate: SimpleInstallLifecycleDelegate?
+        let resolvedUpdaterDelegate: (any SPUUpdaterDelegate)?
+        if let updaterDelegate {
+            internalDelegate = nil
+            resolvedUpdaterDelegate = updaterDelegate
+        } else {
+            let delegate = SimpleInstallLifecycleDelegate()
+            delegate.onWillInstallUpdate = onWillInstallUpdate
+            internalDelegate = delegate
+            resolvedUpdaterDelegate = delegate
+        }
+
         self.gentleReminder = coordinator
+        self.installDelegate = internalDelegate
         self.controller = SPUStandardUpdaterController(
             startingUpdater: startingUpdater,
-            updaterDelegate: updaterDelegate,
+            updaterDelegate: resolvedUpdaterDelegate,
             userDriverDelegate: resolvedUserDriverDelegate
         )
         super.init()
 
+        configureAfterInit(
+            coordinator: coordinator,
+            reminderPolicy: reminderPolicy,
+            startingUpdater: startingUpdater
+        )
+    }
+
+    /// Legacy initializer kept source-compatible for existing `MacKitUpdater` consumers.
+    /// Automatically upgrades both `.menuBarOnly` and `.dockWithMenuBar` to the floating toast + async check policy.
+    public convenience init(
+        startingUpdater: Bool = true,
+        updaterDelegate: (any SPUUpdaterDelegate)? = nil,
+        userDriverDelegate: (any SPUStandardUserDriverDelegate)? = nil,
+        requiresFeedConfiguration: Bool = false,
+        gentleReminderMode: GentleUpdatePresentationMode?,
+        availability: UpdateAvailabilityState = UpdateAvailabilityState()
+    ) {
+        let mappedPolicy: UpdateReminderPolicy? = gentleReminderMode != nil ? .floatingToast() : nil
+        self.init(
+            startingUpdater: startingUpdater,
+            updaterDelegate: updaterDelegate,
+            userDriverDelegate: userDriverDelegate,
+            requiresFeedConfiguration: requiresFeedConfiguration,
+            reminderPolicy: mappedPolicy,
+            availability: availability
+        )
+    }
+
+    private func configureAfterInit(
+        coordinator: GentleUpdateReminderCoordinator?,
+        reminderPolicy: UpdateReminderPolicy?,
+        startingUpdater: Bool
+    ) {
         coordinator?.onActivateUpdate = { [weak self] in
-            self?.checkForUpdates(nil)
+            self?.activateAndCheckForUpdates()
+        }
+
+        guard let controller else { return }
+
+        installKVOObservations(on: controller.updater)
+        refreshObservedProperties()
+
+        if startingUpdater, let reminderPolicy, Self.isBundledApp {
+            let createdScheduler = UpdateCheckScheduler(
+                policy: reminderPolicy,
+                isAutomaticChecksEnabled: { [weak self] in
+                    self?.controller?.updater.automaticallyChecksForUpdates ?? false
+                },
+                canCheckNow: { [weak self] in
+                    guard let updater = self?.controller?.updater else { return false }
+                    return updater.canCheckForUpdates && !updater.sessionInProgress
+                },
+                lastCheckDate: { [weak self] in
+                    self?.controller?.updater.lastUpdateCheckDate
+                },
+                performBackgroundCheck: { [weak self] in
+                    self?.controller?.updater.checkForUpdatesInBackground()
+                }
+            )
+            self.scheduler = createdScheduler
+            createdScheduler.start()
         }
     }
 
@@ -90,14 +192,84 @@ public final class SparkleUpdateChecker: NSObject {
         return controller.updater
     }
 
-    /// 当前是否有更新安装会话进行中；无控制器时视为 false。
+    /// 当前是否有真实更新安装/交互会话进行中；仅处于后台温和提醒待点态时返回 false，避免误放行菜单栏退出守卫。
     public var isSessionInProgress: Bool {
-        controller?.updater.sessionInProgress ?? false
+        guard let controller else { return false }
+        if gentleReminder?.isAwaitingUserAttention == true {
+            return false
+        }
+        return controller.updater.sessionInProgress
     }
 
     @objc
     public func checkForUpdates(_ sender: Any?) {
-        controller?.updater.checkForUpdates()
+        guard let controller else { return }
+        if gentleReminder?.isAwaitingUserAttention == true {
+            activateAndCheckForUpdates()
+            return
+        }
+        controller.updater.checkForUpdates()
+    }
+
+    public func checkForUpdatesInBackground() {
+        controller?.updater.checkForUpdatesInBackground()
+    }
+
+    public func setAutomaticChecks(_ enabled: Bool) {
+        guard let controller else { return }
+        controller.updater.automaticallyChecksForUpdates = enabled
+        refreshObservedProperties()
+    }
+
+    public func setAutomaticDownloads(_ enabled: Bool) {
+        guard let controller else { return }
+        controller.updater.automaticallyDownloadsUpdates = enabled
+        refreshObservedProperties()
+    }
+
+    private func activateAndCheckForUpdates() {
+        guard let controller else { return }
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
+        NSApp.activate()
+        controller.updater.checkForUpdates()
+    }
+
+    private func installKVOObservations(on updater: SPUUpdater) {
+        let keyPaths: [KeyPath<SPUUpdater, Bool>] = [
+            \.canCheckForUpdates,
+            \.automaticallyChecksForUpdates,
+            \.automaticallyDownloadsUpdates,
+            \.allowsAutomaticUpdates
+        ]
+        for keyPath in keyPaths {
+            kvoObservations.append(
+                updater.observe(keyPath, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor [weak self] in
+                        self?.refreshObservedProperties()
+                    }
+                }
+            )
+        }
+    }
+
+    private func refreshObservedProperties() {
+        guard let updater = controller?.updater else { return }
+        if canCheckForUpdates != updater.canCheckForUpdates {
+            canCheckForUpdates = updater.canCheckForUpdates
+        }
+        if automaticallyChecksForUpdates != updater.automaticallyChecksForUpdates {
+            automaticallyChecksForUpdates = updater.automaticallyChecksForUpdates
+        }
+        if automaticallyDownloadsUpdates != updater.automaticallyDownloadsUpdates {
+            automaticallyDownloadsUpdates = updater.automaticallyDownloadsUpdates
+        }
+        if allowsAutomaticUpdates != updater.allowsAutomaticUpdates {
+            allowsAutomaticUpdates = updater.allowsAutomaticUpdates
+        }
+    }
+
+    private static var isBundledApp: Bool {
+        Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
     }
 
     /// 判定 Bundle 的 Info.plist 是否同时具备非空的 `SUFeedURL` 与 `SUPublicEDKey`。

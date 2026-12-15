@@ -33,7 +33,11 @@ let package = Package(
             name: "MacKitUpdater",
             dependencies: [
                 "MacKitCore",
+                "MacKitLifecycle",
                 .product(name: "Sparkle", package: "Sparkle")
+            ],
+            resources: [
+                .process("Resources")
             ]
         ),
         .target(name: "MacKitGlass"),

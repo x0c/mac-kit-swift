@@ -22,11 +22,11 @@ public final class UpdateAvailabilityState {
     }
 }
 
-/// 后台定时检查发现新版本时的提醒呈现策略。
+/// 兼容旧接入方的提醒呈现模式；自 v0.8.0 起两种模式均默认升级为右下角非激活浮窗提醒。
 public enum GentleUpdatePresentationMode: Sendable, Equatable {
-    /// 纯菜单栏应用（`LSUIElement = true`）：仅在获得即时焦点时直接弹窗；后台发现时走系统通知 + 菜单入口。
+    /// 纯菜单栏应用（`LSUIElement = true`）
     case menuBarOnly
-    /// 带 Dock 图标但默认抑制启动窗口的混合应用：始终交由 Sparkle 在激活时弹窗，后台未激活时同步发系统通知 + 更新菜单文案。
+    /// 带 Dock 图标的应用
     case dockWithMenuBar
 }
 
@@ -103,61 +103,123 @@ final class SystemUpdateNotificationDriver: UpdateNotificationDriver {
 ///
 /// 在后台定时检查发现新版本时：
 /// 1. 写入 `UpdateAvailabilityState.availableVersion`，供菜单栏与设置页切换为「安装更新」入口；
-/// 2. 发出可点击的 macOS 本地通知，用户点击后将 Sparkle 更新窗带到前台；
-/// 3. 用户处理或会话结束时清理待更新版本与已投递通知。
+/// 2. 默认在主屏右下角弹出非激活浮动提醒卡片（或按策略发系统通知），不抢焦点；
+/// 3. 用户点击「立即更新」后唤起 Sparkle 标准详情与安装流；点击「稍后」/关闭则对同 build 冷却 24 小时但保留菜单/设置入口；
+/// 4. 会话结束或用户已聚焦 Sparkle 窗口时自动清理浮窗与待更新状态。
 @MainActor
 public final class GentleUpdateReminderCoordinator: NSObject, @preconcurrency SPUStandardUserDriverDelegate, UNUserNotificationCenterDelegate {
     nonisolated public let notificationIdentifier: String
     public let availability: UpdateAvailabilityState
+    public let policy: UpdateReminderPolicy
     public var onAvailableVersionChange: (@MainActor (String?) -> Void)?
     public var onActivateUpdate: (@MainActor () -> Void)?
 
-    private let mode: GentleUpdatePresentationMode
+    /// True while Sparkle's update session is only paused waiting for the user to respond to a gentle reminder.
+    /// Used by `SparkleUpdateChecker.isSessionInProgress` so `TerminationGuard` does not mistakenly allow
+    /// accidental quits before the user actually starts installing.
+    public private(set) var isAwaitingUserAttention = false
+
+    private let legacyMode: GentleUpdatePresentationMode?
     private let notificationDriver: any UpdateNotificationDriver
+    private let promptPresenter: any UpdatePromptPresenting
+    private let snoozeStore: UpdateSnoozeStore
     private let appDisplayName: String
+    private let currentVersion: String?
     private let isAppActive: @MainActor () -> Bool
+    private let now: @MainActor () -> Date
     private let isChinesePreferred: () -> Bool
 
     public convenience init(
-        mode: GentleUpdatePresentationMode,
+        policy: UpdateReminderPolicy = .floatingToast(),
         availability: UpdateAvailabilityState = UpdateAvailabilityState(),
         notificationIdentifier: String? = nil,
-        appDisplayName: String? = nil
+        appDisplayName: String? = nil,
+        currentVersion: String? = nil,
+        snoozeStore: UpdateSnoozeStore = UpdateSnoozeStore()
     ) {
         let resolvedBundleID = Bundle.main.bundleIdentifier ?? "app.mackit.updater"
         let resolvedName = appDisplayName
             ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
             ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
             ?? ProcessInfo.processInfo.processName
+        let resolvedCurrentVersion = currentVersion
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         self.init(
-            mode: mode,
+            policy: policy,
+            legacyMode: nil,
             availability: availability,
             notificationIdentifier: notificationIdentifier ?? "\(resolvedBundleID).sparkle.gentle-update-reminder",
             appDisplayName: resolvedName,
+            currentVersion: resolvedCurrentVersion,
             notificationDriver: SystemUpdateNotificationDriver(),
+            promptPresenter: UpdatePromptPanelController(bundleIdentifier: resolvedBundleID),
+            snoozeStore: snoozeStore,
             isAppActive: { NSApp.isActive },
+            now: Date.init,
+            isChinesePreferred: { Locale.preferredLanguages.first?.hasPrefix("zh") == true }
+        )
+    }
+
+    public convenience init(
+        mode: GentleUpdatePresentationMode,
+        availability: UpdateAvailabilityState = UpdateAvailabilityState(),
+        notificationIdentifier: String? = nil,
+        appDisplayName: String? = nil,
+        presentation: UpdateReminderPresentation = .floatingToast
+    ) {
+        let resolvedBundleID = Bundle.main.bundleIdentifier ?? "app.mackit.updater"
+        let resolvedName = appDisplayName
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? ProcessInfo.processInfo.processName
+        let resolvedCurrentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let resolvedPolicy = UpdateReminderPolicy(presentation: presentation)
+        self.init(
+            policy: resolvedPolicy,
+            legacyMode: mode,
+            availability: availability,
+            notificationIdentifier: notificationIdentifier ?? "\(resolvedBundleID).sparkle.gentle-update-reminder",
+            appDisplayName: resolvedName,
+            currentVersion: resolvedCurrentVersion,
+            notificationDriver: SystemUpdateNotificationDriver(),
+            promptPresenter: UpdatePromptPanelController(bundleIdentifier: resolvedBundleID),
+            snoozeStore: UpdateSnoozeStore(),
+            isAppActive: { NSApp.isActive },
+            now: Date.init,
             isChinesePreferred: { Locale.preferredLanguages.first?.hasPrefix("zh") == true }
         )
     }
 
     init(
-        mode: GentleUpdatePresentationMode,
+        policy: UpdateReminderPolicy = .floatingToast(),
+        legacyMode: GentleUpdatePresentationMode? = nil,
         availability: UpdateAvailabilityState = UpdateAvailabilityState(),
         notificationIdentifier: String,
         appDisplayName: String,
+        currentVersion: String? = nil,
         notificationDriver: any UpdateNotificationDriver,
+        promptPresenter: any UpdatePromptPresenting,
+        snoozeStore: UpdateSnoozeStore = UpdateSnoozeStore(),
         isAppActive: @escaping @MainActor () -> Bool,
+        now: @escaping @MainActor () -> Date = Date.init,
         isChinesePreferred: @escaping () -> Bool
     ) {
-        self.mode = mode
+        self.policy = policy
+        self.legacyMode = legacyMode
         self.availability = availability
         self.notificationIdentifier = notificationIdentifier
         self.appDisplayName = appDisplayName
+        self.currentVersion = currentVersion
         self.notificationDriver = notificationDriver
+        self.promptPresenter = promptPresenter
+        self.snoozeStore = snoozeStore
         self.isAppActive = isAppActive
+        self.now = now
         self.isChinesePreferred = isChinesePreferred
         super.init()
-        notificationDriver.installDelegateIfNeeded(self)
+        if policy.presentation == .systemNotification {
+            notificationDriver.installDelegateIfNeeded(self)
+        }
     }
 
     public var supportsGentleScheduledUpdateReminders: Bool {
@@ -168,11 +230,18 @@ public final class GentleUpdateReminderCoordinator: NSObject, @preconcurrency SP
         _ update: SUAppcastItem,
         andInImmediateFocus immediateFocus: Bool
     ) -> Bool {
-        switch mode {
-        case .menuBarOnly:
-            return immediateFocus
-        case .dockWithMenuBar:
-            return true
+        switch policy.presentation {
+        case .floatingToast, .silentStateOnly:
+            // Background scheduled checks always use our calm bottom-right floating prompt
+            // (or silent state) instead of popping Sparkle's large dialog over the user's work.
+            return false
+        case .systemNotification:
+            switch legacyMode ?? .menuBarOnly {
+            case .menuBarOnly:
+                return immediateFocus
+            case .dockWithMenuBar:
+                return true
+            }
         }
     }
 
@@ -181,53 +250,121 @@ public final class GentleUpdateReminderCoordinator: NSObject, @preconcurrency SP
         forUpdate update: SUAppcastItem,
         state: SPUUserUpdateState
     ) {
+        let isDownloaded = state.stage == .downloaded || state.stage == .installing
+        let summary = UpdatePromptSummaryExtractor.extract(from: update.itemDescription)
         processShowingUpdate(
             handleShowingUpdate,
             displayVersion: update.displayVersionString,
-            userInitiated: state.userInitiated
+            buildVersion: update.versionString,
+            summary: summary,
+            userInitiated: state.userInitiated,
+            isDownloadedReadyToInstall: isDownloaded
         )
     }
 
     public func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) {
+        isAwaitingUserAttention = false
         clearReminder()
     }
 
     public func standardUserDriverWillFinishUpdateSession() {
+        isAwaitingUserAttention = false
         clearReminder()
     }
 
     func processShowingUpdate(
         _ handleShowingUpdate: Bool,
         displayVersion: String,
-        userInitiated: Bool
+        buildVersion: String? = nil,
+        summary: String? = nil,
+        userInitiated: Bool,
+        isDownloadedReadyToInstall: Bool = false
     ) {
+        let resolvedBuild = buildVersion?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            ? buildVersion!
+            : displayVersion
+
         let shouldRemindGently: Bool
-        switch mode {
-        case .menuBarOnly:
-            shouldRemindGently = !handleShowingUpdate
-        case .dockWithMenuBar:
-            shouldRemindGently = !userInitiated && !isAppActive()
+        switch policy.presentation {
+        case .floatingToast, .silentStateOnly:
+            shouldRemindGently = !handleShowingUpdate && !userInitiated
+        case .systemNotification:
+            switch legacyMode ?? .menuBarOnly {
+            case .menuBarOnly:
+                shouldRemindGently = !handleShowingUpdate
+            case .dockWithMenuBar:
+                shouldRemindGently = !userInitiated && !isAppActive()
+            }
         }
 
-        if shouldRemindGently {
-            setAvailableVersion(displayVersion)
+        guard shouldRemindGently else {
+            isAwaitingUserAttention = false
+            clearReminder()
+            return
+        }
+
+        isAwaitingUserAttention = true
+        setAvailableVersion(displayVersion)
+
+        switch policy.presentation {
+        case .floatingToast:
+            if snoozeStore.shouldSuppressPrompt(forBuildVersion: resolvedBuild, now: now()) {
+                return
+            }
+            let info = UpdatePromptInfo(
+                appDisplayName: appDisplayName,
+                currentVersion: currentVersion,
+                targetDisplayVersion: displayVersion,
+                targetBuildVersion: resolvedBuild,
+                summary: summary,
+                isDownloadedReadyToInstall: isDownloadedReadyToInstall
+            )
+            promptPresenter.present(
+                info,
+                deferDuringFullScreen: policy.deferDuringFullScreen,
+                onUpdate: { [weak self] in
+                    self?.handleUserClickedUpdate()
+                },
+                onDismiss: { [weak self] in
+                    self?.handleUserDismissedPrompt(buildVersion: resolvedBuild)
+                }
+            )
+        case .systemNotification:
             let copy = notificationCopy(for: displayVersion)
             notificationDriver.postUpdateNotification(
                 identifier: notificationIdentifier,
                 title: copy.title,
                 body: copy.body
             )
-        } else {
-            clearReminder()
+        case .silentStateOnly:
+            break
         }
     }
 
     func clearReminder() {
         setAvailableVersion(nil)
+        promptPresenter.dismiss(animated: true)
         notificationDriver.removeDeliveredNotification(identifier: notificationIdentifier)
     }
 
+    func handleUserClickedUpdate() {
+        isAwaitingUserAttention = false
+        snoozeStore.clear()
+        onActivateUpdate?()
+    }
+
+    func handleUserDismissedPrompt(buildVersion: String) {
+        snoozeStore.recordSnooze(
+            forBuildVersion: buildVersion,
+            duration: policy.snoozeDuration,
+            now: now()
+        )
+        // Intentionally keep `availability.availableVersion` intact so menu bar & Settings
+        // retain the "Install Update (vX.Y.Z)…" affordance during the snooze window.
+    }
+
     func handleNotificationClick() {
+        isAwaitingUserAttention = false
         onActivateUpdate?()
     }
 
