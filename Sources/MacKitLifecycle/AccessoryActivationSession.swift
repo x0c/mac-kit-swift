@@ -12,30 +12,14 @@ public final class AccessoryActivationSession {
             previousPolicy = .accessory
             NSApp.setActivationPolicy(.regular)
         }
-        activateApplication()
+        ForegroundWindowActivator.activateApplication()
     }
 
     /// Brings `window` to the active Space and top of normal window z-order, including when the window
     /// was already open behind another app or triggered from a status bar `NSMenu` action.
     public func bringWindowToFront(_ window: NSWindow) {
         beginIfAccessory()
-        window.collectionBehavior.insert(.moveToActiveSpace)
-        if window.isMiniaturized {
-            window.deminiaturize(nil)
-        }
-        activateApplication()
-        window.makeKeyAndOrderFront(nil)
-        window.orderFrontRegardless()
-
-        // Re-assert activation on the next main run-loop turn after NSMenu tracking and
-        // `.accessory -> .regular` WindowServer transitions settle so the previous frontmost
-        // app does not reclaim z-order.
-        DispatchQueue.main.async { [weak self, weak window] in
-            guard let self, let window, window.isVisible else { return }
-            self.activateApplication()
-            window.makeKeyAndOrderFront(nil)
-            window.orderFrontRegardless()
-        }
+        ForegroundWindowActivator.bringWindowToFront(window, moveToActiveSpace: true)
     }
 
     public func endIfNeeded() {
@@ -43,10 +27,5 @@ public final class AccessoryActivationSession {
             NSApp.setActivationPolicy(.accessory)
         }
         previousPolicy = nil
-    }
-
-    private func activateApplication() {
-        NSRunningApplication.current.activate(options: [.activateAllWindows])
-        NSApp.activate()
     }
 }

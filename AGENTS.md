@@ -39,6 +39,8 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 - [go-authkit/AGENTS.md](~/Codes/SharedPlatform/go-authkit/AGENTS.md)：**统一用户身份鉴权库（唯一权威实现）**；新增/评审/排查任何服务的登录鉴权、JWT 校验、`X-User-Id` 信任，或 Sign in with Apple 服务端授权码换取/令牌撤销（子包 `appleauth`）前必读。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-authkit.git`
 - [go-events/](~/Codes/SharedPlatform/go-events/)：Go 事件链路库；迁移 JotBox 事件生产、Kafka/Avro/Schema Registry 编解码和消费端解析时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-events.git`
 - [go-dedup/](~/Codes/SharedPlatform/go-dedup/)：文本+图像去重指纹 SDK 与本地整理 CLI；迁移上传去重、agent 整理相册/文档时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-dedup.git`
+- [go-agentloop/](~/Codes/SharedPlatform/go-agentloop/)：极简零依赖纯 Go Pi 风格流式 Agent Loop、标准 SSE 输出器（`SSEWriter`）与 `tavily` 联网搜索客户端；供跨产品 AI 对话/答疑后端复用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-agentloop.git`
+- [agent-chat-ui/](~/Codes/SharedPlatform/agent-chat-ui/)：与 `go-agentloop` 配套的跨产品 React AI 对话侧栏与 SSE Hook 组件包（`@caozc/agent-chat`，发布至 Forgejo npm）。Remote：`ssh://git@forgejo.caozc.top:2222/Max/agent-chat-ui.git`
 - [go-llmclient/](~/Codes/SharedPlatform/go-llmclient/)：Go 大模型网关客户端：`/chat/completions`、JSON 模式与 `/systemone` 决策。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-llmclient.git`
 - [go-servicekit/](~/Codes/SharedPlatform/go-servicekit/)：Go 服务基础包；迁移环境变量解析、`/healthz`、HTTP server、worker 生命周期、PostgreSQL pool 和重试工具时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/go-servicekit.git`
 - [push-center-go/](~/Codes/SharedPlatform/push-center-go/)：PushCenter Go SDK；迁移后端服务推送调用时使用。Remote：`ssh://git@forgejo.caozc.top:2222/Max/push-center-go.git`

@@ -71,6 +71,11 @@ public final class StatusItemController: NSObject {
     private let menu = NSMenu()
     private var commands: [StatusItemCommand]
     private let onPrimaryAction: () -> Void
+    /// When `true` (default), clicking the status item in a `.regular` app suppresses
+    /// automatic app activation / main-window ordering so opening a nonactivating menu bar
+    /// panel or right-click menu does not drag the app's background main window to the front.
+    public var preventsAppActivationOnClick: Bool
+    nonisolated(unsafe) private var mouseDownMonitor: Any?
 
     public var isIconVisible: Bool {
         get { statusItem.isVisible }
@@ -79,14 +84,23 @@ public final class StatusItemController: NSObject {
 
     public init(
         commands: [StatusItemCommand],
+        preventsAppActivationOnClick: Bool = true,
         onPrimaryAction: @escaping () -> Void
     ) {
         self.commands = commands
+        self.preventsAppActivationOnClick = preventsAppActivationOnClick
         self.onPrimaryAction = onPrimaryAction
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
         rebuildMenu()
         configureButton()
+        installMouseDownMonitor()
+    }
+
+    deinit {
+        if let monitor = mouseDownMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
     }
 
     public func setCommands(_ commands: [StatusItemCommand]) {
@@ -157,8 +171,31 @@ public final class StatusItemController: NSObject {
         }
     }
 
+    private func installMouseDownMonitor() {
+        mouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            if self.shouldPreventWindowOrdering(for: event) {
+                NSApp.preventWindowOrdering()
+            }
+            return event
+        }
+    }
+
+    internal func shouldPreventWindowOrdering(for event: NSEvent) -> Bool {
+        guard preventsAppActivationOnClick,
+              NSApp.activationPolicy() == .regular,
+              let buttonWindow = statusItem.button?.window,
+              event.window === buttonWindow else {
+            return false
+        }
+        return true
+    }
+
     @objc
     private func handleClick(_ sender: Any?) {
+        if preventsAppActivationOnClick && NSApp.activationPolicy() == .regular {
+            NSApp.preventWindowOrdering()
+        }
         guard let event = NSApp.currentEvent else {
             onPrimaryAction()
             return
