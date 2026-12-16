@@ -39,7 +39,7 @@ public final class NativeSettingsWindowCoordinator {
         frameAutosaveName: NSWindow.FrameAutosaveName,
         activationSession: AccessoryActivationSession = AccessoryActivationSession(),
         notificationCenter: NotificationCenter = .default,
-        activateApp: @escaping @MainActor () -> Void = { NSApp.activate() },
+        activateApp: @escaping @MainActor () -> Void = { ForegroundWindowActivator.activateApplication() },
         visibleFrameProvider: @escaping @MainActor (NSWindow) -> NSRect? = {
             ($0.screen ?? NSScreen.main)?.visibleFrame
         }
@@ -53,8 +53,18 @@ public final class NativeSettingsWindowCoordinator {
     }
 
     public func show() {
-        present?()
-        activateApp()
+        activationSession.beginIfAccessory()
+        if let window {
+            activationSession.bringWindowToFront(window)
+            activateApp()
+        } else {
+            present?()
+            activateApp()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                guard let self, let window = self.window else { return }
+                self.activationSession.bringWindowToFront(window)
+            }
+        }
     }
 
     public func close() {

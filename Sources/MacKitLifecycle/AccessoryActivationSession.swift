@@ -8,9 +8,10 @@ public final class AccessoryActivationSession {
     public init() {}
 
     public func beginIfAccessory() {
-        if NSApp.activationPolicy() == .accessory {
+        guard let app = NSApp else { return }
+        if app.activationPolicy() == .accessory {
             previousPolicy = .accessory
-            NSApp.setActivationPolicy(.regular)
+            app.setActivationPolicy(.regular)
         }
         ForegroundWindowActivator.activateApplication()
     }
@@ -23,8 +24,8 @@ public final class AccessoryActivationSession {
     }
 
     public func endIfNeeded() {
-        if previousPolicy == .accessory {
-            NSApp.setActivationPolicy(.accessory)
+        if previousPolicy == .accessory, let app = NSApp {
+            app.setActivationPolicy(.accessory)
         }
         previousPolicy = nil
     }

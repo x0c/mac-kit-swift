@@ -97,11 +97,12 @@ public final class ForegroundWindowActivator {
 
     /// Unhides the app if hidden and activates it across all windows.
     public static func activateApplication() {
-        if NSApp.isHidden {
-            NSApp.unhide(nil)
+        guard let app = NSApp else { return }
+        if app.isHidden {
+            app.unhide(nil)
         }
         NSRunningApplication.current.activate(options: [.activateAllWindows])
-        NSApp.activate(ignoringOtherApps: true)
+        app.activate(ignoringOtherApps: true)
     }
 
     /// Brings `window` to the active Space and top of normal window z-order, re-asserting

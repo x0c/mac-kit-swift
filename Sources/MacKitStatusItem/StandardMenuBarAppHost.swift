@@ -341,7 +341,7 @@ public final class StandardMenuBarAppHost {
     private static func defaultPresentHiddenPrompt(_ prompt: HiddenIconPrompt) {
         DispatchQueue.main.async {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
-            NSApp.activate()
+            NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
             alert.alertStyle = .informational
             alert.messageText = prompt.title

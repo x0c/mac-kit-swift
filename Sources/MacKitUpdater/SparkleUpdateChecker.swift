@@ -230,7 +230,7 @@ public final class SparkleUpdateChecker: NSObject {
     private func activateAndCheckForUpdates() {
         guard let controller else { return }
         NSRunningApplication.current.activate(options: [.activateAllWindows])
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         controller.updater.checkForUpdates()
     }
 
