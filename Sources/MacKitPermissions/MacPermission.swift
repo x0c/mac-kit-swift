@@ -32,19 +32,30 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
 
     public var id: String { rawValue }
 
-    /// Localized display title for the permission pane on the current macOS version.
-    public var localizedTitle: String {
-        localizedTitle(forMacOSMajorVersion: ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+    /// Returns `true` for macOS 27.3 and later, where Apple split Accessibility into
+    /// "System & App Protection Override" and deprecated the `Privacy_AllFiles` deep link.
+    public static func isMacOS27Point3OrLater(_ version: OperatingSystemVersion) -> Bool {
+        version.majorVersion > 27 || (version.majorVersion == 27 && version.minorVersion >= 3)
     }
 
-    /// Localized display title for the permission pane for a specific macOS major version.
+    /// Localized display title for the permission pane on the current macOS version.
+    public var localizedTitle: String {
+        localizedTitle(forMacOSVersion: ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    /// Localized display title for the permission pane for a specific macOS version.
     ///
-    /// On macOS 27+, third-party accessibility/automation apps were moved from "Accessibility"
-    /// to "Device Control and Data Access".
-    public func localizedTitle(forMacOSMajorVersion majorVersion: Int) -> String {
+    /// - macOS 27.3+: "System & App Protection Override" (ordinary third-party apps;
+    ///   "Accessibility" is reserved for assistive-entitled tools only).
+    /// - macOS 27.0–27.2: "Device Control and Data Access".
+    /// - macOS 14–26: "Accessibility".
+    public func localizedTitle(forMacOSVersion version: OperatingSystemVersion) -> String {
         switch self {
         case .accessibility:
-            if majorVersion >= 27 {
+            if Self.isMacOS27Point3OrLater(version) {
+                return PermissionL10n.string("permission.accessibility.macos27_3.title")
+            }
+            if version.majorVersion >= 27 {
                 return PermissionL10n.string("permission.accessibility.macos27.title")
             }
             return PermissionL10n.string("permission.accessibility.title")
@@ -65,6 +76,13 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
         case .localNetwork:
             return PermissionL10n.string("permission.localNetwork.title")
         }
+    }
+
+    /// Localized display title for the permission pane for a specific macOS major version.
+    public func localizedTitle(forMacOSMajorVersion majorVersion: Int) -> String {
+        localizedTitle(
+            forMacOSVersion: OperatingSystemVersion(majorVersion: majorVersion, minorVersion: 0, patchVersion: 0)
+        )
     }
 
     /// SF Symbol name representing this permission.
@@ -91,11 +109,22 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
         }
     }
 
-    /// Whether System Settings supports adding the app bundle by dragging and dropping it onto this pane.
+    /// Whether System Settings supports adding the app bundle by dragging and dropping it onto this pane
+    /// on the current macOS version.
     public var supportsDragToSettings: Bool {
+        supportsDragToSettings(forMacOSVersion: ProcessInfo.processInfo.operatingSystemVersion)
+    }
+
+    /// Whether System Settings supports direct drag-and-drop bundle authorization for a specific macOS version.
+    ///
+    /// On macOS 27.3+, Apple replaced direct drag-and-drop in "System & App Protection Override" and
+    /// "Full Disk Access" with the `+` menu ("Recently Requested" / "Choose App…") and multi-step confirmation.
+    public func supportsDragToSettings(forMacOSVersion version: OperatingSystemVersion) -> Bool {
         switch self {
-        case .accessibility, .inputMonitoring, .screenRecording, .fullDiskAccess:
+        case .inputMonitoring, .screenRecording:
             return true
+        case .accessibility, .fullDiskAccess:
+            return !Self.isMacOS27Point3OrLater(version)
         case .microphone, .camera, .speechRecognition, .automation, .localNetwork:
             return false
         }
@@ -103,25 +132,25 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
 
     /// Ordered fallback URLs for opening the corresponding System Settings privacy pane on the current macOS version.
     public var systemSettingsURLs: [URL] {
-        systemSettingsURLs(forMacOSMajorVersion: ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+        systemSettingsURLs(forMacOSVersion: ProcessInfo.processInfo.operatingSystemVersion)
     }
 
-    /// Ordered fallback URLs for opening the corresponding System Settings privacy pane for a specific macOS major version.
-    public func systemSettingsURLs(forMacOSMajorVersion majorVersion: Int) -> [URL] {
+    /// Ordered fallback URLs for opening the corresponding System Settings privacy pane for a specific macOS version.
+    public func systemSettingsURLs(forMacOSVersion version: OperatingSystemVersion) -> [URL] {
         let anchors: [String]
         switch self {
         case .accessibility:
-            if majorVersion >= 27 {
-                anchors = ["Privacy_AccessibilityApps", "Privacy_Accessibility"]
-            } else {
-                anchors = ["Privacy_Accessibility"]
-            }
+            // `Privacy_Accessibility` opens "System & App Protection Override" on macOS 27.3+,
+            // "Device Control and Data Access" on macOS 27.0-27.2, and "Accessibility" on <= 26.
+            // Never prefer `Privacy_AccessibilityApps`: on macOS 27.3+ that opens the assistive-only pane.
+            anchors = ["Privacy_Accessibility"]
         case .inputMonitoring:
             anchors = ["Privacy_ListenEvent"]
         case .screenRecording:
             anchors = ["Privacy_ScreenCapture"]
         case .fullDiskAccess:
-            anchors = ["Privacy_AllFiles"]
+            // macOS 27.3 deprecated `Privacy_AllFiles` (FB 194595765); it gracefully falls back to Privacy & Security root.
+            anchors = Self.isMacOS27Point3OrLater(version) ? [] : ["Privacy_AllFiles"]
         case .microphone:
             anchors = ["Privacy_Microphone"]
         case .camera:
@@ -142,6 +171,13 @@ public enum MacPermission: String, CaseIterable, Sendable, Hashable, Identifiabl
         rawURLs.append("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")
         rawURLs.append("x-apple.systempreferences:com.apple.preference.security")
         return rawURLs.compactMap(URL.init(string:))
+    }
+
+    /// Ordered fallback URLs for opening the corresponding System Settings privacy pane for a specific macOS major version.
+    public func systemSettingsURLs(forMacOSMajorVersion majorVersion: Int) -> [URL] {
+        systemSettingsURLs(
+            forMacOSVersion: OperatingSystemVersion(majorVersion: majorVersion, minorVersion: 0, patchVersion: 0)
+        )
     }
 
     /// Current live authorization status on this machine.

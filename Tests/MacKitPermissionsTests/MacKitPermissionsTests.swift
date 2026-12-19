@@ -77,17 +77,24 @@ struct PermissionGuidePlacementTests {
 
 @Suite("MacPermission")
 struct MacPermissionTests {
-    @Test("Drag-to-Settings support flags match macOS privacy pane behavior")
+    @Test("Drag-to-Settings support flags match macOS privacy pane behavior across macOS 27.2 and 27.3+")
     func dragSupportFlags() {
-        #expect(MacPermission.accessibility.supportsDragToSettings == true)
-        #expect(MacPermission.inputMonitoring.supportsDragToSettings == true)
-        #expect(MacPermission.screenRecording.supportsDragToSettings == true)
-        #expect(MacPermission.fullDiskAccess.supportsDragToSettings == true)
-        #expect(MacPermission.microphone.supportsDragToSettings == false)
-        #expect(MacPermission.camera.supportsDragToSettings == false)
-        #expect(MacPermission.speechRecognition.supportsDragToSettings == false)
-        #expect(MacPermission.automation.supportsDragToSettings == false)
-        #expect(MacPermission.localNetwork.supportsDragToSettings == false)
+        let v27_2 = OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)
+        #expect(MacPermission.accessibility.supportsDragToSettings(forMacOSVersion: v27_2) == true)
+        #expect(MacPermission.inputMonitoring.supportsDragToSettings(forMacOSVersion: v27_2) == true)
+        #expect(MacPermission.screenRecording.supportsDragToSettings(forMacOSVersion: v27_2) == true)
+        #expect(MacPermission.fullDiskAccess.supportsDragToSettings(forMacOSVersion: v27_2) == true)
+        #expect(MacPermission.microphone.supportsDragToSettings(forMacOSVersion: v27_2) == false)
+        #expect(MacPermission.camera.supportsDragToSettings(forMacOSVersion: v27_2) == false)
+        #expect(MacPermission.speechRecognition.supportsDragToSettings(forMacOSVersion: v27_2) == false)
+        #expect(MacPermission.automation.supportsDragToSettings(forMacOSVersion: v27_2) == false)
+        #expect(MacPermission.localNetwork.supportsDragToSettings(forMacOSVersion: v27_2) == false)
+
+        let v27_3 = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
+        #expect(MacPermission.accessibility.supportsDragToSettings(forMacOSVersion: v27_3) == false)
+        #expect(MacPermission.fullDiskAccess.supportsDragToSettings(forMacOSVersion: v27_3) == false)
+        #expect(MacPermission.inputMonitoring.supportsDragToSettings(forMacOSVersion: v27_3) == true)
+        #expect(MacPermission.screenRecording.supportsDragToSettings(forMacOSVersion: v27_3) == true)
     }
 
     @Test("AppBundlePasteboardWriter provides Finder-compatible valid UTI bundle drag types")
@@ -116,28 +123,41 @@ struct MacPermissionTests {
     func systemSettingsURLsPresent() {
         for permission in MacPermission.allCases {
             let urls = permission.systemSettingsURLs
-            #expect(urls.count >= 4)
+            #expect(urls.count >= 2)
             #expect(urls.allSatisfy { $0.scheme == "x-apple.systempreferences" })
             #expect(!permission.symbolName.isEmpty)
             #expect(!permission.localizedTitle.isEmpty)
         }
     }
 
-    @Test("Accessibility uses Privacy_AccessibilityApps first on macOS 27+ with fallback to Privacy_Accessibility")
-    func accessibilityMacOS27FallbackOrder() {
-        let urls27 = MacPermission.accessibility.systemSettingsURLs(forMacOSMajorVersion: 27)
-        #expect(urls27.first?.absoluteString.contains("Privacy_AccessibilityApps") == true)
-        #expect(urls27.contains { $0.absoluteString.contains("Privacy_Accessibility") })
+    @Test("Accessibility and Full Disk Access adapt anchors and titles across macOS 26, 27.2, and 27.3+")
+    func accessibilityAndFullDiskAccessVersionAdaptation() {
+        let v26 = OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0)
+        let v27_2 = OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)
+        let v27_3 = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
 
-        let urls26 = MacPermission.accessibility.systemSettingsURLs(forMacOSMajorVersion: 26)
-        #expect(urls26.first?.absoluteString.contains("Privacy_Accessibility") == true)
-        #expect(!urls26.contains { $0.absoluteString.contains("Privacy_AccessibilityApps") })
+        for version in [v26, v27_2, v27_3] {
+            let urls = MacPermission.accessibility.systemSettingsURLs(forMacOSVersion: version)
+            #expect(urls.first?.absoluteString.contains("Privacy_Accessibility") == true)
+            #expect(!urls.contains { $0.absoluteString.contains("Privacy_AccessibilityApps") })
+        }
 
-        let title27 = MacPermission.accessibility.localizedTitle(forMacOSMajorVersion: 27)
-        let title26 = MacPermission.accessibility.localizedTitle(forMacOSMajorVersion: 26)
-        #expect(!title27.isEmpty)
+        let title26 = MacPermission.accessibility.localizedTitle(forMacOSVersion: v26)
+        let title27_2 = MacPermission.accessibility.localizedTitle(forMacOSVersion: v27_2)
+        let title27_3 = MacPermission.accessibility.localizedTitle(forMacOSVersion: v27_3)
         #expect(!title26.isEmpty)
-        #expect(title27 != title26)
+        #expect(!title27_2.isEmpty)
+        #expect(!title27_3.isEmpty)
+        #expect(title26 != title27_2)
+        #expect(title27_2 != title27_3)
+        #expect(title26 != title27_3)
+
+        let fda27_2 = MacPermission.fullDiskAccess.systemSettingsURLs(forMacOSVersion: v27_2)
+        #expect(fda27_2.first?.absoluteString.contains("Privacy_AllFiles") == true)
+
+        let fda27_3 = MacPermission.fullDiskAccess.systemSettingsURLs(forMacOSVersion: v27_3)
+        #expect(!fda27_3.contains { $0.absoluteString.contains("Privacy_AllFiles") })
+        #expect(fda27_3.count == 2)
     }
 }
 
@@ -819,5 +839,271 @@ struct MacPermissionGuideTests {
         #expect(promptStates.contains(true))
         #expect(coordinator.isFinished)
         #expect(allGrantedCount == 1)
+    }
+}
+
+@Suite("PermissionGuideStepEngine & Multi-Window Locator")
+struct PermissionGuideStepAndLocatorTests {
+    @Test("Placement supports vertical center alignment beside anchor window")
+    func supportsVerticalCenterAlignment() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let anchor = CGRect(x: 100, y: 150, width: 700, height: 600)
+        let guideSize = CGSize(width: 304, height: 320)
+
+        let centered = PermissionGuidePlacement.frame(
+            guideSize: guideSize,
+            settingsFrame: anchor,
+            visibleFrame: screen,
+            verticalAlignment: .center
+        )
+
+        #expect(centered.origin.x == anchor.maxX + 16)
+        #expect(centered.midY == anchor.midY)
+    }
+
+    @Test("Locator detects main System Settings, Touch ID auth prompt, and file picker sheet")
+    func locatorAnalyzesWindowHierarchy() {
+        let settingsEntry = WindowServerEntry(
+            ownerPID: 100,
+            ownerName: "System Settings",
+            layer: 0,
+            cgBounds: CGRect(x: 40, y: 60, width: 720, height: 760)
+        )
+        let authEntry = WindowServerEntry(
+            ownerPID: 200,
+            ownerName: "SecurityAgent",
+            layer: 8,
+            cgBounds: CGRect(x: 260, y: 280, width: 320, height: 180)
+        )
+        let openPanelEntry = WindowServerEntry(
+            ownerPID: 300,
+            ownerName: "openAndSavePanelService",
+            layer: 0,
+            cgBounds: CGRect(x: 80, y: 90, width: 820, height: 540)
+        )
+
+        let mainSnap = SettingsWindowLocator.analyze(
+            entries: [settingsEntry],
+            settingsPIDs: [100],
+            openPanelPIDs: [],
+            authPIDs: [],
+            primaryScreenHeight: 900
+        )
+        #expect(mainSnap.kind == .mainSettings)
+        #expect(mainSnap.anchorFrame == SettingsWindowLocator.convertCGToAppKit(settingsEntry.cgBounds, primaryScreenHeight: 900))
+        #expect(mainSnap.isAuthPromptVisible == false)
+
+        let authSnap = SettingsWindowLocator.analyze(
+            entries: [authEntry, settingsEntry],
+            settingsPIDs: [100],
+            openPanelPIDs: [],
+            authPIDs: [200],
+            primaryScreenHeight: 900
+        )
+        #expect(authSnap.kind == .authenticationPrompt)
+        #expect(authSnap.isAuthPromptVisible == true)
+        #expect(authSnap.anchorFrame == mainSnap.settingsFrame)
+
+        let pickerSnap = SettingsWindowLocator.analyze(
+            entries: [openPanelEntry, settingsEntry],
+            settingsPIDs: [100],
+            openPanelPIDs: [300],
+            authPIDs: [],
+            primaryScreenHeight: 900
+        )
+        #expect(pickerSnap.kind == .filePicker)
+        #expect(pickerSnap.filePickerFrame == SettingsWindowLocator.convertCGToAppKit(openPanelEntry.cgBounds, primaryScreenHeight: 900))
+        #expect(pickerSnap.anchorFrame == pickerSnap.filePickerFrame)
+    }
+
+    @Test("Step engine advances automatically across Settings, Touch ID, File Picker, Drop, and Later")
+    func stepEngineAdvancesWithSystemState() {
+        let steps = PermissionGuideStepEngine.steps(for: .screenRecording, appName: "Skydive", macOSMajorVersion: 27)
+        #expect(steps.count == 5)
+        #expect(steps[0].kind == .clickAddButton)
+        #expect(steps[2].kind == .dragAppIntoFileList)
+        #expect(steps[2].showsDragPill == true)
+        #expect(steps[4].kind == .clickLaterToReturn)
+
+        let mainSnap = SystemSettingsWindowSnapshot(
+            kind: .mainSettings,
+            settingsFrame: CGRect(x: 0, y: 0, width: 700, height: 600),
+            filePickerFrame: nil,
+            isAuthPromptVisible: false,
+            isSystemSettingsRunning: true
+        )
+        let authSnap = SystemSettingsWindowSnapshot(
+            kind: .authenticationPrompt,
+            settingsFrame: mainSnap.settingsFrame,
+            filePickerFrame: nil,
+            isAuthPromptVisible: true,
+            isSystemSettingsRunning: true
+        )
+        let pickerSnap = SystemSettingsWindowSnapshot(
+            kind: .filePicker,
+            settingsFrame: mainSnap.settingsFrame,
+            filePickerFrame: CGRect(x: 50, y: 50, width: 800, height: 500),
+            isAuthPromptVisible: false,
+            isSystemSettingsRunning: true
+        )
+
+        #expect(PermissionGuideStepEngine.activeStepID(for: .screenRecording, snapshot: mainSnap, didDropApp: false, isDraggingApp: false) == 1)
+        #expect(PermissionGuideStepEngine.activeStepID(for: .screenRecording, snapshot: authSnap, didDropApp: false, isDraggingApp: false) == 2)
+        #expect(PermissionGuideStepEngine.activeStepID(for: .screenRecording, snapshot: pickerSnap, didDropApp: false, isDraggingApp: false) == 3)
+        #expect(PermissionGuideStepEngine.activeStepID(for: .screenRecording, snapshot: pickerSnap, didDropApp: false, isDraggingApp: true) == 3)
+        #expect(PermissionGuideStepEngine.activeStepID(for: .screenRecording, snapshot: pickerSnap, didDropApp: true, isDraggingApp: false) == 4)
+        #expect(PermissionGuideStepEngine.activeStepID(for: .screenRecording, snapshot: mainSnap, didDropApp: true, isDraggingApp: false) == 5)
+    }
+
+    @Test("Step engine produces macOS 27.3+ flows for System & App Protection Override and Full Disk Access")
+    func stepEngineMacOS27Point3Flows() {
+        let v27_3 = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
+
+        let axSteps = PermissionGuideStepEngine.steps(for: .accessibility, appName: "Skydive", macOSVersion: v27_3)
+        #expect(axSteps.count == 4)
+        #expect(axSteps[0].kind == .clickAddButton)
+        #expect(axSteps[1].kind == .selectFromRecentlyRequestedOrFilePicker)
+        #expect(axSteps[1].showsDragPill == true)
+        #expect(axSteps[2].kind == .confirmProtectionOverride)
+        #expect(axSteps[3].kind == .authenticateIfPrompted)
+
+        let fdaSteps = PermissionGuideStepEngine.steps(for: .fullDiskAccess, appName: "Skydive", macOSVersion: v27_3)
+        #expect(fdaSteps.count == 4)
+        #expect(fdaSteps[0].kind == .openSubpaneFromPrivacyRoot)
+        #expect(fdaSteps[1].kind == .clickAddButton)
+        #expect(fdaSteps[1].showsDragPill == true)
+        #expect(fdaSteps[2].kind == .confirmProtectionOverride)
+        #expect(fdaSteps[3].kind == .authenticateIfPrompted)
+
+        let mainSnap = SystemSettingsWindowSnapshot(
+            kind: .mainSettings,
+            settingsFrame: CGRect(x: 0, y: 0, width: 700, height: 600),
+            filePickerFrame: nil,
+            isAuthPromptVisible: false,
+            isSystemSettingsRunning: true
+        )
+        let pickerSnap = SystemSettingsWindowSnapshot(
+            kind: .filePicker,
+            settingsFrame: mainSnap.settingsFrame,
+            filePickerFrame: CGRect(x: 50, y: 50, width: 800, height: 500),
+            isAuthPromptVisible: false,
+            isSystemSettingsRunning: true
+        )
+        let sheetSnap = SystemSettingsWindowSnapshot(
+            kind: .settingsSheet,
+            settingsFrame: mainSnap.settingsFrame,
+            sheetFrame: CGRect(x: 80, y: 120, width: 460, height: 340),
+            filePickerFrame: nil,
+            isAuthPromptVisible: false,
+            isSystemSettingsRunning: true
+        )
+        let authSnap = SystemSettingsWindowSnapshot(
+            kind: .authenticationPrompt,
+            settingsFrame: mainSnap.settingsFrame,
+            filePickerFrame: nil,
+            isAuthPromptVisible: true,
+            isSystemSettingsRunning: true
+        )
+
+        for permission in [MacPermission.accessibility, .fullDiskAccess] {
+            #expect(PermissionGuideStepEngine.activeStepID(for: permission, snapshot: mainSnap, didDropApp: false, isDraggingApp: false, macOSVersion: v27_3) == 1)
+            #expect(PermissionGuideStepEngine.activeStepID(for: permission, snapshot: pickerSnap, didDropApp: false, isDraggingApp: false, macOSVersion: v27_3) == 2)
+            #expect(PermissionGuideStepEngine.activeStepID(for: permission, snapshot: sheetSnap, didDropApp: false, isDraggingApp: false, macOSVersion: v27_3) == 3)
+            #expect(PermissionGuideStepEngine.activeStepID(for: permission, snapshot: mainSnap, didDropApp: true, isDraggingApp: false, macOSVersion: v27_3) == 3)
+            #expect(PermissionGuideStepEngine.activeStepID(for: permission, snapshot: authSnap, didDropApp: false, isDraggingApp: false, macOSVersion: v27_3) == 4)
+        }
+    }
+
+    @Test("Onboarding model tracks active-in-settings state and unlocks Continue once granted")
+    @MainActor
+    func onboardingModelTransitions() {
+        final class FakeStore: @unchecked Sendable {
+            var statuses: [MacPermission: MacPermissionStatus] = [
+                .accessibility: .granted,
+                .screenRecording: .denied
+            ]
+        }
+
+        let store = FakeStore()
+        var grantedEvents: [MacPermission] = []
+        var selectedEvents: [MacPermission] = []
+
+        let model = PermissionOnboardingModel(
+            items: [
+                PermissionOnboardingItem(permission: .accessibility, subtitle: "Control UI"),
+                PermissionOnboardingItem(permission: .screenRecording, subtitle: "Capture screen")
+            ],
+            appName: "Skydive",
+            statusProvider: { store.statuses[$0] ?? .denied }
+        )
+        model.onSelectPermission = { selectedEvents.append($0) }
+        model.onPermissionBecameGranted = { grantedEvents.append($0) }
+
+        #expect(model.allVerifiableGranted == false)
+        #expect(model.currentPendingPermission == .screenRecording)
+        #expect(model.rowState(for: .accessibility) == .granted)
+        #expect(model.rowState(for: .screenRecording) == .current)
+
+        #expect(model.select(.screenRecording) == true)
+        #expect(model.activePermissionInSettings == .screenRecording)
+        #expect(model.rowState(for: .screenRecording) == .inSettings)
+        #expect(selectedEvents == [.screenRecording])
+
+        store.statuses[.screenRecording] = .granted
+        model.refreshStatuses()
+
+        #expect(model.activePermissionInSettings == nil)
+        #expect(model.allVerifiableGranted == true)
+        #expect(grantedEvents == [.screenRecording])
+    }
+
+    @Test("Onboarding enforces strict one-at-a-time sequential selection and locks upcoming items")
+    @MainActor
+    func onboardingEnforcesSequentialOrder() {
+        final class FakeStore: @unchecked Sendable {
+            var statuses: [MacPermission: MacPermissionStatus] = [
+                .accessibility: .denied,
+                .screenRecording: .denied,
+                .inputMonitoring: .denied
+            ]
+        }
+
+        let store = FakeStore()
+        var selected: [MacPermission] = []
+        let model = PermissionOnboardingModel(
+            items: [
+                PermissionOnboardingItem(permission: .accessibility),
+                PermissionOnboardingItem(permission: .screenRecording),
+                PermissionOnboardingItem(permission: .inputMonitoring)
+            ],
+            appName: "Demo",
+            statusProvider: { store.statuses[$0] ?? .denied }
+        )
+        model.onSelectPermission = { selected.append($0) }
+
+        #expect(model.currentPendingPermission == .accessibility)
+        #expect(model.rowState(for: .accessibility) == .current)
+        #expect(model.rowState(for: .screenRecording) == .upcoming)
+        #expect(model.rowState(for: .inputMonitoring) == .upcoming)
+
+        // Clicking an upcoming item out of order must be rejected.
+        #expect(model.select(.screenRecording) == false)
+        #expect(model.select(.inputMonitoring) == false)
+        #expect(selected.isEmpty)
+
+        // Only the current item can be selected.
+        #expect(model.select(.accessibility) == true)
+        #expect(selected == [.accessibility])
+
+        // Granting the first unlocks the second, while the third remains upcoming.
+        store.statuses[.accessibility] = .granted
+        model.refreshStatuses()
+        #expect(model.currentPendingPermission == .screenRecording)
+        #expect(model.rowState(for: .accessibility) == .granted)
+        #expect(model.rowState(for: .screenRecording) == .current)
+        #expect(model.rowState(for: .inputMonitoring) == .upcoming)
+        #expect(model.select(.inputMonitoring) == false)
+        #expect(model.select(.screenRecording) == true)
+        #expect(selected == [.accessibility, .screenRecording])
     }
 }

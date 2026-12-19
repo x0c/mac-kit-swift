@@ -42,6 +42,7 @@ public struct UpdateReminderPolicy: Sendable, Equatable {
     public let checkOnLaunch: Bool
     public let launchCheckDelay: TimeInterval
     public let loginLaunchCheckDelay: TimeInterval
+    /// Retained for source compatibility; launch checks no longer skip a recently persisted check.
     public let launchCheckThrottleInterval: TimeInterval
     public let scheduledCheckInterval: TimeInterval
     public let checkOnWake: Bool
@@ -52,10 +53,10 @@ public struct UpdateReminderPolicy: Sendable, Equatable {
     public init(
         presentation: UpdateReminderPresentation = .floatingToast,
         checkOnLaunch: Bool = true,
-        launchCheckDelay: TimeInterval = 4,
-        loginLaunchCheckDelay: TimeInterval = 45,
-        launchCheckThrottleInterval: TimeInterval = 10 * 60,
-        scheduledCheckInterval: TimeInterval = 4 * 3600,
+        launchCheckDelay: TimeInterval = 0,
+        loginLaunchCheckDelay: TimeInterval = 0,
+        launchCheckThrottleInterval: TimeInterval = 0,
+        scheduledCheckInterval: TimeInterval = 30 * 60,
         checkOnWake: Bool = true,
         wakeCheckDelay: TimeInterval = 8,
         snoozeDuration: TimeInterval = 24 * 3600,
@@ -66,17 +67,17 @@ public struct UpdateReminderPolicy: Sendable, Equatable {
         self.launchCheckDelay = max(0, launchCheckDelay)
         self.loginLaunchCheckDelay = max(0, loginLaunchCheckDelay)
         self.launchCheckThrottleInterval = max(0, launchCheckThrottleInterval)
-        self.scheduledCheckInterval = max(3600, scheduledCheckInterval)
+        self.scheduledCheckInterval = max(30 * 60, scheduledCheckInterval)
         self.checkOnWake = checkOnWake
         self.wakeCheckDelay = max(0, wakeCheckDelay)
         self.snoozeDuration = max(60, snoozeDuration)
         self.deferDuringFullScreen = deferDuringFullScreen
     }
 
-    /// Standard proactive floating update toast + 4h async check cadence.
+    /// Standard proactive floating update toast + 30-minute async check cadence.
     public static func floatingToast(
         checkOnLaunch: Bool = true,
-        scheduledCheckInterval: TimeInterval = 4 * 3600,
+        scheduledCheckInterval: TimeInterval = 30 * 60,
         snoozeDuration: TimeInterval = 24 * 3600,
         deferDuringFullScreen: Bool = true
     ) -> UpdateReminderPolicy {
@@ -92,7 +93,7 @@ public struct UpdateReminderPolicy: Sendable, Equatable {
     /// Legacy UserNotifications banner mode with the same async check cadence.
     public static func systemNotification(
         checkOnLaunch: Bool = true,
-        scheduledCheckInterval: TimeInterval = 4 * 3600
+        scheduledCheckInterval: TimeInterval = 30 * 60
     ) -> UpdateReminderPolicy {
         UpdateReminderPolicy(
             presentation: .systemNotification,

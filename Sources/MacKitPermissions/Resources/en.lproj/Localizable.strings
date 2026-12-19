@@ -2,6 +2,7 @@
 "permission.accessibility.macos27.title" = "Device Control and Data Access";
 "permission.inputMonitoring.title" = "Input Monitoring";
 "permission.screenRecording.title" = "Screen Recording";
+"permission.screenRecording.listName" = "Screen & System Audio Recording";
 "permission.fullDiskAccess.title" = "Full Disk Access";
 "permission.microphone.title" = "Microphone";
 "permission.camera.title" = "Camera";
@@ -18,7 +19,30 @@
 "guide.button.openSettings" = "Open Settings";
 "guide.button.revealInFinder" = "Show in Finder";
 "guide.button.close" = "Close";
+"guide.button.back" = "Back";
 "guide.button.tryAgain" = "Try Again";
 "guide.button.continue" = "Continue";
 "guide.step.progress" = "%d / %d";
 "guide.status.granted" = "Granted";
+
+"guide.step.clickAddBelow" = "Click **+** below the **%@** list";
+"guide.step.authenticate" = "If prompted, use **Touch ID** or enter your password";
+"guide.step.dragApp" = "Drag **%@** into the file list";
+"guide.step.clickAdd" = "Click **Add**";
+"guide.step.clickOpenOrAdd" = "Click **Open** (or **Add**)";
+"guide.step.clickLater" = "Click **Later** to return to setup";
+"guide.step.turnOnSwitch" = "Turn on the switch next to **%@**";
+"guide.step.locateApp" = "Find **%1$@** in **%2$@**";
+"guide.step.localNetworkRetry" = "Turn on the switch, then click **Try Again**";
+
+"onboarding.title" = "%@ works with macOS";
+"onboarding.subtitle" = "Allow permissions in System Settings to use your Mac with %@.";
+"onboarding.status.done" = "Done";
+"onboarding.status.allow" = "Allow";
+"onboarding.status.completeInSettings" = "COMPLETE IN SYSTEM SETTINGS";
+"onboarding.status.markDoneAndNext" = "I've enabled this, continue";
+"permission.accessibility.macos27_3.title" = "System & App Protection Override";
+"guide.step.macos27_3.selectApp" = "Select **%@** under **Recently Requested**, or click **Choose App…**";
+"guide.step.macos27_3.confirmOverride" = "Click **Override System Protections** on the bottom-left, then confirm";
+"guide.step.macos27_3.openFromPrivacyRoot" = "In **Privacy & Security**, open **%@**";
+"guide.step.macos27_3.confirmFullDisk" = "Click **Bypass System Protections** on the bottom-left, then confirm";

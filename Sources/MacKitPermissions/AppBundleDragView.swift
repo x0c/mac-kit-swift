@@ -39,18 +39,24 @@ public final class AppBundlePasteboardWriter: NSObject, NSPasteboardWriting {
 struct AppBundleDragView<Content: View>: NSViewRepresentable {
     let url: URL
     let appIcon: NSImage
+    let minHeight: CGFloat
     let onDragStateChange: (Bool) -> Void
+    let onDragCompleted: (Bool) -> Void
     let content: Content
 
     init(
         url: URL,
         appIcon: NSImage,
+        minHeight: CGFloat = 44,
         onDragStateChange: @escaping (Bool) -> Void,
+        onDragCompleted: @escaping (Bool) -> Void = { _ in },
         @ViewBuilder content: () -> Content
     ) {
         self.url = url
         self.appIcon = appIcon
+        self.minHeight = minHeight
         self.onDragStateChange = onDragStateChange
+        self.onDragCompleted = onDragCompleted
         self.content = content()
     }
 
@@ -58,9 +64,11 @@ struct AppBundleDragView<Content: View>: NSViewRepresentable {
         let view = AppBundleDragSourceView(
             url: url,
             appIcon: appIcon,
+            minHeight: minHeight,
             rootView: AnyView(content.allowsHitTesting(false))
         )
         view.onDragStateChange = onDragStateChange
+        view.onDragCompleted = onDragCompleted
         return view
     }
 
@@ -68,9 +76,11 @@ struct AppBundleDragView<Content: View>: NSViewRepresentable {
         nsView.update(
             url: url,
             appIcon: appIcon,
+            minHeight: minHeight,
             rootView: AnyView(content.allowsHitTesting(false))
         )
         nsView.onDragStateChange = onDragStateChange
+        nsView.onDragCompleted = onDragCompleted
     }
 }
 
@@ -78,15 +88,18 @@ struct AppBundleDragView<Content: View>: NSViewRepresentable {
 final class AppBundleDragSourceView: NSView, NSDraggingSource {
     private var url: URL
     private var appIcon: NSImage
+    private var minHeight: CGFloat
     private let hostingView: NSHostingView<AnyView>
     private var mouseDownPoint: NSPoint?
     private var hasBegunDragging = false
 
     var onDragStateChange: ((Bool) -> Void)?
+    var onDragCompleted: ((Bool) -> Void)?
 
-    init(url: URL, appIcon: NSImage, rootView: AnyView) {
+    init(url: URL, appIcon: NSImage, minHeight: CGFloat, rootView: AnyView) {
         self.url = url
         self.appIcon = appIcon
+        self.minHeight = minHeight
         self.hostingView = NSHostingView(rootView: rootView)
         super.init(frame: .zero)
 
@@ -105,16 +118,17 @@ final class AppBundleDragSourceView: NSView, NSDraggingSource {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(url: URL, appIcon: NSImage, rootView: AnyView) {
+    func update(url: URL, appIcon: NSImage, minHeight: CGFloat, rootView: AnyView) {
         self.url = url
         self.appIcon = appIcon
+        self.minHeight = minHeight
         hostingView.rootView = rootView
         invalidateIntrinsicContentSize()
     }
 
     override var intrinsicContentSize: NSSize {
         let fitting = hostingView.fittingSize
-        return NSSize(width: NSView.noIntrinsicMetric, height: max(50, fitting.height))
+        return NSSize(width: NSView.noIntrinsicMetric, height: max(minHeight, fitting.height))
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -157,6 +171,7 @@ final class AppBundleDragSourceView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         onDragStateChange?(false)
+        onDragCompleted?(operation != [])
         mouseDownPoint = nil
         hasBegunDragging = false
     }

@@ -2,6 +2,7 @@
 "permission.accessibility.macos27.title" = "设备控制与数据访问";
 "permission.inputMonitoring.title" = "输入监控";
 "permission.screenRecording.title" = "录屏与系统录音";
+"permission.screenRecording.listName" = "录屏与系统录音";
 "permission.fullDiskAccess.title" = "完全磁盘访问权限";
 "permission.microphone.title" = "麦克风";
 "permission.camera.title" = "摄像头";
@@ -18,7 +19,30 @@
 "guide.button.openSettings" = "打开系统设置";
 "guide.button.revealInFinder" = "在访达中显示";
 "guide.button.close" = "关闭";
+"guide.button.back" = "返回";
 "guide.button.tryAgain" = "重试";
 "guide.button.continue" = "继续";
 "guide.step.progress" = "%d / %d";
 "guide.status.granted" = "已授权";
+
+"guide.step.clickAddBelow" = "点击「**%@**」列表下方的 **+**";
+"guide.step.authenticate" = "如有提示，请使用**触控 ID** 或输入密码";
+"guide.step.dragApp" = "将 **%@** 拖入文件列表";
+"guide.step.clickAdd" = "点击「**添加**」";
+"guide.step.clickOpenOrAdd" = "点击「**打开**」或「**添加**」";
+"guide.step.clickLater" = "点击「**以后**」返回引导";
+"guide.step.turnOnSwitch" = "开启 **%@** 右侧的开关";
+"guide.step.locateApp" = "在「**%2$@**」列表中找到 **%1$@**";
+"guide.step.localNetworkRetry" = "开启开关后点击「**重试**」";
+
+"onboarding.title" = "为 %@ 开启 macOS 权限";
+"onboarding.subtitle" = "在系统设置中允许以下权限，即可在 Mac 上正常使用 %@。";
+"onboarding.status.done" = "已完成";
+"onboarding.status.allow" = "去开启";
+"onboarding.status.completeInSettings" = "请在系统设置中完成授权";
+"onboarding.status.markDoneAndNext" = "已开启，继续下一项";
+"permission.accessibility.macos27_3.title" = "系统与App保护覆盖";
+"guide.step.macos27_3.selectApp" = "在「**最近请求**」中选择 **%@**，或点击「**选取App…**」";
+"guide.step.macos27_3.confirmOverride" = "点击左下角「**覆盖系统保护**」（Override System Protections）并确认";
+"guide.step.macos27_3.openFromPrivacyRoot" = "在「**隐私与安全性**」中点击进入「**%@**」";
+"guide.step.macos27_3.confirmFullDisk" = "点击左下角「**绕过系统保护**」（Bypass System Protections）并确认";

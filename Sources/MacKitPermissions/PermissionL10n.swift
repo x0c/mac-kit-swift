@@ -10,9 +10,6 @@ enum PermissionL10n {
     }
 
     static func toggleInstruction(appName: String, permissionTitle: String) -> String {
-        // Note: English template is "Open System Settings and turn on %@ access for %@." (permission, app)
-        // Chinese template is "打开系统设置，为 %@ 开启「%@」权限开关。" (app, permission)
-        // Use positional format specifiers in strings or pass consistently via localized format.
         String(format: string("guide.toggle.instruction"), permissionTitle, appName)
     }
 
@@ -22,5 +19,37 @@ enum PermissionL10n {
 
     static func stepProgress(current: Int, total: Int) -> String {
         String(format: string("guide.step.progress"), current, total)
+    }
+
+    static func stepClickAdd(listName: String) -> String {
+        String(format: string("guide.step.clickAddBelow"), listName)
+    }
+
+    static func stepDragApp(appName: String) -> String {
+        String(format: string("guide.step.dragApp"), appName)
+    }
+
+    static func stepTurnOnSwitch(appName: String) -> String {
+        String(format: string("guide.step.turnOnSwitch"), appName)
+    }
+
+    static func stepLocateApp(appName: String, listName: String) -> String {
+        String(format: string("guide.step.locateApp"), appName, listName)
+    }
+
+    static func stepSelectRecentlyRequested(appName: String) -> String {
+        String(format: string("guide.step.macos27_3.selectApp"), appName)
+    }
+
+    static func stepOpenFromPrivacyRoot(listName: String) -> String {
+        String(format: string("guide.step.macos27_3.openFromPrivacyRoot"), listName)
+    }
+
+    static func onboardingTitle(appName: String) -> String {
+        String(format: string("onboarding.title"), appName)
+    }
+
+    static func onboardingSubtitle(appName: String) -> String {
+        String(format: string("onboarding.subtitle"), appName)
     }
 }

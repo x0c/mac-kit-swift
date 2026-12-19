@@ -178,131 +178,231 @@ final class UpdatePromptPolicyAndSlotTests: XCTestCase {
     // MARK: - UpdateCheckScheduler
 
     @MainActor
-    func testSchedulerLaunchDelayThrottleAndWakeChecks() async {
-        @MainActor
-        final class TestState {
-            var now = Date(timeIntervalSince1970: 1_700_000_000)
-            var lastCheck: Date?
-            var autoChecksEnabled = true
-            var canCheck = true
-            var checkCount = 0
-            var recordedDelays: [TimeInterval] = []
+    private final class Clock {
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        var lastCheck: Date?
+        var enabled = true
+        var available = true
+        var checks: [Date] = []
+        var waits: [(delay: TimeInterval, continuation: CheckedContinuation<Void, Never>)] = []
 
-            init() {
-                self.lastCheck = now.addingTimeInterval(-300) // 5 minutes ago (< 10 min throttle)
-            }
+        func delay(_ seconds: TimeInterval) async {
+            await withCheckedContinuation { waits.append((seconds, $0)) }
         }
 
-        let state = TestState()
-        let policy = UpdateReminderPolicy(
-            presentation: .floatingToast,
-            checkOnLaunch: true,
-            launchCheckDelay: 4,
-            loginLaunchCheckDelay: 45,
-            launchCheckThrottleInterval: 600,
-            scheduledCheckInterval: 4 * 3600,
-            checkOnWake: true,
-            wakeCheckDelay: 8
-        )
-
-        let scheduler = UpdateCheckScheduler(
-            policy: policy,
-            isAutomaticChecksEnabled: { state.autoChecksEnabled },
-            canCheckNow: { state.canCheck },
-            lastCheckDate: { state.lastCheck },
-            isLoginLaunch: { false },
-            now: { state.now },
-            sleep: { seconds in
-                state.recordedDelays.append(seconds)
-                if seconds >= 3600 {
-                    // Park the periodic loop so it does not spin in tests.
-                    try? await Task.sleep(for: .seconds(3600))
-                }
-            },
-            performBackgroundCheck: {
-                state.checkCount += 1
-                state.lastCheck = state.now
+        func fire(_ delay: TimeInterval, advancing clock: TimeInterval = 0) {
+            guard let index = waits.firstIndex(where: { $0.delay == delay }) else {
+                XCTFail("No await for \(delay), actual waits: \(waits.map(\.delay))")
+                return
             }
-        )
+            now = now.addingTimeInterval(clock)
+            waits.remove(at: index).continuation.resume()
+        }
 
-        scheduler.start()
-        await Task.yield()
-        await Task.yield()
+        func clear() {
+            for wait in waits { wait.continuation.resume() }
+            waits.removeAll()
+        }
 
-        // Launch ran after 4s delay, but 5-min-old lastCheck was within 10-min throttle -> skipped.
-        XCTAssertTrue(state.recordedDelays.contains(4))
-        XCTAssertEqual(state.checkCount, 0)
-
-        // Advance past 4 hours and simulate system wake -> triggers check after 8s delay.
-        state.now = state.now.addingTimeInterval(4 * 3600 + 10)
-        scheduler.handleSystemWake()
-        await Task.yield()
-        await Task.yield()
-
-        XCTAssertTrue(state.recordedDelays.contains(8))
-        XCTAssertEqual(state.checkCount, 1)
-
-        // Second wake immediately after -> skipped because lastCheck just updated.
-        scheduler.handleSystemWake()
-        await Task.yield()
-        await Task.yield()
-        XCTAssertEqual(state.checkCount, 1)
-
-        // When automatic checks are disabled, overdue check is skipped.
-        state.autoChecksEnabled = false
-        state.now = state.now.addingTimeInterval(5 * 3600)
-        XCTAssertFalse(scheduler.triggerBackgroundCheckIfDue(minimumElapsed: policy.scheduledCheckInterval))
-        XCTAssertEqual(state.checkCount, 1)
-
-        // Re-enable automatic checks but session busy (`canCheck = false`) -> skipped.
-        state.autoChecksEnabled = true
-        state.canCheck = false
-        XCTAssertFalse(scheduler.triggerBackgroundCheckIfDue(minimumElapsed: policy.scheduledCheckInterval))
-        XCTAssertEqual(state.checkCount, 1)
-
-        scheduler.stop()
+        func scheduler(policy: UpdateReminderPolicy = .floatingToast(), isLogin: Bool = false) -> UpdateCheckScheduler {
+            UpdateCheckScheduler(policy: policy,
+                                 isAutomaticChecksEnabled: { self.enabled },
+                                 canCheckNow: { self.available },
+                                 lastCheckDate: { self.lastCheck },
+                                 isLoginLaunch: { isLogin }, now: { self.now }, sleep: { await self.delay($0) },
+                                 performBackgroundCheck: { self.checks.append(self.now) })
+        }
     }
 
     @MainActor
-    func testSchedulerUsesLongerDelayForLoginLaunch() async {
-        @MainActor
-        final class TestState {
-            var recordedDelays: [TimeInterval] = []
-            var checkCount = 0
+    private func drainSchedulerTasks() async {
+        for _ in 0..<8 { await Task.yield() }
+    }
+
+    func testStandardUpdaterPoliciesUseThirtyMinutesAndNoStartupThrottle() {
+        for policy in [UpdateReminderPolicy(), .floatingToast(), .systemNotification()] {
+            XCTAssertEqual(policy.scheduledCheckInterval, 1800)
+            XCTAssertTrue(policy.checkOnLaunch)
+            XCTAssertEqual(policy.launchCheckDelay, 0)
+            XCTAssertEqual(policy.loginLaunchCheckDelay, 0)
+            XCTAssertEqual(policy.launchCheckThrottleInterval, 0)
         }
+        XCTAssertEqual(UpdateReminderPolicy(scheduledCheckInterval: 10).scheduledCheckInterval, 1800)
+    }
 
-        let state = TestState()
-        let policy = UpdateReminderPolicy(
-            presentation: .floatingToast,
-            checkOnLaunch: true,
-            launchCheckDelay: 4,
-            loginLaunchCheckDelay: 45,
-            launchCheckThrottleInterval: 600,
-            scheduledCheckInterval: 4 * 3600,
-            checkOnWake: false
-        )
-
-        let scheduler = UpdateCheckScheduler(
-            policy: policy,
-            isAutomaticChecksEnabled: { true },
-            canCheckNow: { true },
-            lastCheckDate: { nil },
-            isLoginLaunch: { true },
-            sleep: { seconds in
-                state.recordedDelays.append(seconds)
-                if seconds >= 3600 {
-                    try? await Task.sleep(for: .seconds(3600))
-                }
-            },
-            performBackgroundCheck: { state.checkCount += 1 }
-        )
-
+    @MainActor
+    func testLaunchIgnoresFreshDateFromPreviousProcessAndDoesNotDuplicateOnActivation() async {
+        let clock = Clock()
+        clock.lastCheck = clock.now.addingTimeInterval(-30)
+        let scheduler = clock.scheduler()
+        defer { scheduler.stop(); clock.clear() }
         scheduler.start()
-        await Task.yield()
-        await Task.yield()
+        scheduler.start()
+        scheduler.handleApplicationActivation()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
+        scheduler.handleApplicationActivation()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
 
-        XCTAssertTrue(state.recordedDelays.contains(45))
-        XCTAssertEqual(state.checkCount, 1)
-        scheduler.stop()
+        // Startup and periodic both work even if the transport has not persisted
+        // a new lastCheckDate. The local attempted timestamp guards duplicates.
+        clock.fire(1800, advancing: 1800)
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 2)
+        XCTAssertEqual(clock.checks.last!.timeIntervalSince(clock.checks.first!), 1800)
+    }
+
+    @MainActor
+    func testDelayedStartupRetainsExactHalfHourCadenceRatherThanMissingFirstTick() async {
+        let clock = Clock()
+        let scheduler = clock.scheduler(policy: UpdateReminderPolicy(loginLaunchCheckDelay: 4), isLogin: true)
+        defer { scheduler.stop(); clock.clear() }
+        scheduler.start()
+        await drainSchedulerTasks()
+        clock.fire(4, advancing: 4)
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
+        clock.fire(1800, advancing: 1796)
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
+        clock.fire(4, advancing: 4)
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 2)
+        XCTAssertEqual(clock.checks.last!.timeIntervalSince(clock.checks.first!), 1800)
+    }
+
+    @MainActor
+    func testNativeLaunchCheckPreventsDuplicateAndBusyStartupCanRecover() async {
+        let busy = Clock()
+        busy.available = false
+        busy.lastCheck = busy.now.addingTimeInterval(-1)
+        let first = busy.scheduler()
+        defer { first.stop(); busy.clear() }
+        first.start()
+        await drainSchedulerTasks()
+        XCTAssertTrue(busy.checks.isEmpty)
+        busy.available = true
+        busy.fire(1, advancing: 1)
+        await drainSchedulerTasks()
+        XCTAssertEqual(busy.checks.count, 1)
+
+        let native = Clock()
+        native.available = false
+        native.lastCheck = native.now.addingTimeInterval(-1)
+        let second = native.scheduler()
+        defer { second.stop(); native.clear() }
+        second.start()
+        await drainSchedulerTasks()
+        native.lastCheck = native.now
+        native.available = true
+        native.fire(1, advancing: 1)
+        await drainSchedulerTasks()
+        XCTAssertTrue(native.checks.isEmpty)
+    }
+
+    @MainActor
+    func testWakeActivationAndOptOutRespectDueDateAndInflight() async {
+        let clock = Clock()
+        let scheduler = clock.scheduler()
+        defer { scheduler.stop(); clock.clear() }
+        scheduler.start()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
+
+        clock.now = clock.now.addingTimeInterval(1799)
+        scheduler.handleApplicationActivation()
+        scheduler.handleSystemWake()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
+
+        clock.now = clock.now.addingTimeInterval(1)
+        scheduler.handleSystemWake()
+        scheduler.handleApplicationActivation()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
+        clock.fire(8)
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 2)
+
+        clock.now = clock.now.addingTimeInterval(1800)
+        clock.available = false
+        scheduler.handleApplicationActivation()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 2)
+        clock.available = true
+        clock.enabled = false
+        scheduler.handleApplicationActivation()
+        scheduler.handleSystemWake()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 2)
+        clock.enabled = true
+        scheduler.handleApplicationActivation()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 3)
+    }
+
+    @MainActor
+    func testSlowNativeStartupStillChecksOnceOnReadinessWithRecentPreviousProcessDate() async {
+        let clock = Clock()
+        clock.available = false
+        clock.lastCheck = clock.now.addingTimeInterval(-15)
+        let scheduler = clock.scheduler()
+        defer { scheduler.stop(); clock.clear() }
+        scheduler.start()
+        await drainSchedulerTasks()
+        for delay: TimeInterval in [1, 2, 4, 8] {
+            clock.fire(delay, advancing: delay)
+            await drainSchedulerTasks()
+        }
+        XCTAssertTrue(clock.checks.isEmpty)
+        clock.available = true
+        scheduler.handleAvailabilityChange()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
+        scheduler.handleAvailabilityChange()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
+    }
+
+    @MainActor
+    func testOverdueBusyCheckRunsWhenTransportBecomesAvailableAndFailuresStayThrottled() async {
+        let clock = Clock()
+        let scheduler = clock.scheduler()
+        defer { scheduler.stop(); clock.clear() }
+        scheduler.start()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
+        clock.available = false
+        clock.fire(1800, advancing: 1800)
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 1)
+        clock.available = true
+        scheduler.handleAvailabilityChange()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 2)
+        // Treat this probe as a temporary transport failure: there is no new
+        // persisted date, but repeated readiness signals must not hammer the feed.
+        scheduler.handleAvailabilityChange()
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 2)
+        clock.fire(1800, advancing: 1800)
+        await drainSchedulerTasks()
+        XCTAssertEqual(clock.checks.count, 3)
+    }
+
+    @MainActor
+    func testOptOutSkipsStartupAndAutomaticChecks() async {
+        let clock = Clock()
+        clock.enabled = false
+        let scheduler = clock.scheduler()
+        defer { scheduler.stop(); clock.clear() }
+        scheduler.start()
+        await drainSchedulerTasks()
+        clock.fire(1800, advancing: 1800)
+        scheduler.handleApplicationActivation()
+        scheduler.handleSystemWake()
+        await drainSchedulerTasks()
+        XCTAssertTrue(clock.checks.isEmpty)
     }
 }

@@ -8,6 +8,36 @@ import Sparkle
 @MainActor
 private final class SimpleInstallLifecycleDelegate: NSObject, SPUUpdaterDelegate {
     var onWillInstallUpdate: (@MainActor () -> Void)?
+    var mirror: SparkleMirrorCycle?
+
+    func feedURLString(for updater: SPUUpdater) -> String? { mirror?.feed }
+
+    func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) {
+        mirror?.didLoadAppcast()
+    }
+
+    func updater(_ updater: SPUUpdater, shouldProceedWithUpdate updateItem: SUAppcastItem, updateCheck: SPUUpdateCheck) throws {
+        try mirror?.validate(updateItem)
+    }
+
+    func updater(_ updater: SPUUpdater, failedToDownloadUpdate item: SUAppcastItem, error: Error) {
+        mirror?.failedDownload(item, error: error)
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        guard let mirror, let retry = mirror.finish(error: error), updateCheck != .updateInformation,
+              updater.canCheckForUpdates, !updater.sessionInProgress else { return }
+        if updateCheck == .updatesInBackground {
+            guard updater.automaticallyChecksForUpdates, !updater.automaticallyDownloadsUpdates else { return }
+            if case .download = retry { return }
+        }
+        mirror.retry(retry)
+        if updateCheck == .updates {
+            updater.checkForUpdates()
+        } else {
+            updater.checkForUpdatesInBackground()
+        }
+    }
 
     func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
         onWillInstallUpdate?()
@@ -21,7 +51,7 @@ private final class SimpleInstallLifecycleDelegate: NSObject, SPUUpdaterDelegate
 /// Sparkle 适配。没有公开更新源的应用不要依赖本单元，改用 `PersonalBuildUpdateChecker`。
 ///
 /// v0.8.0 起默认启用统一主动更新策略：
-/// - 启动后异步检查（冷启动延后 4s / 登录项延后 45s，10 分钟防重节流）+ 4 小时后台定检 + 休眠唤醒补检；
+/// - 每次启动异步探测 + 30 分钟后台定检 + 唤醒/切回时仅在已到期才补检；
 /// - 后台发现新版本时在主屏右下角弹出非激活浮动卡片，同时维护可观察 `availability` 与 KVO 桥接设置属性；
 /// - 用户点击「立即更新」后激活应用并拉起 Sparkle 标准详情与安装流。
 @MainActor
@@ -91,6 +121,12 @@ public final class SparkleUpdateChecker: NSObject {
         } else {
             let delegate = SimpleInstallLifecycleDelegate()
             delegate.onWillInstallUpdate = onWillInstallUpdate
+            if let configuration = SparkleMirrorConfiguration(
+                info: Bundle.main.infoDictionary ?? [:],
+                bundleIdentifier: Bundle.main.bundleIdentifier
+            ) {
+                delegate.mirror = SparkleMirrorCycle(configuration: configuration)
+            }
             internalDelegate = delegate
             resolvedUpdaterDelegate = delegate
         }
@@ -254,6 +290,8 @@ public final class SparkleUpdateChecker: NSObject {
 
     private func refreshObservedProperties() {
         guard let updater = controller?.updater else { return }
+        let becameEligible = (!canCheckForUpdates && updater.canCheckForUpdates)
+            || (!automaticallyChecksForUpdates && updater.automaticallyChecksForUpdates)
         if canCheckForUpdates != updater.canCheckForUpdates {
             canCheckForUpdates = updater.canCheckForUpdates
         }
@@ -265,6 +303,9 @@ public final class SparkleUpdateChecker: NSObject {
         }
         if allowsAutomaticUpdates != updater.allowsAutomaticUpdates {
             allowsAutomaticUpdates = updater.allowsAutomaticUpdates
+        }
+        if becameEligible {
+            scheduler?.handleAvailabilityChange()
         }
     }
 

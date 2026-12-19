@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import MacKitLifecycle
 
-/// Coordinates asynchronous update checks on launch, after system wake, and when the configured interval elapses.
+/// Coordinates asynchronous update checks on launch, after system wake or activation, and when the configured interval elapses.
 /// Never writes `UserDefaults` or mutates Sparkle's persisted preferences.
 @MainActor
 public final class UpdateCheckScheduler {
@@ -19,9 +19,14 @@ public final class UpdateCheckScheduler {
 
     private var launchTask: Task<Void, Never>?
     private var periodicTask: Task<Void, Never>?
-    private var wakeTask: Task<Void, Never>?
+    private var catchUpTask: Task<Void, Never>?
     nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var activationObserver: NSObjectProtocol?
     private var started = false
+    private var launchCheckPending = false
+    private var launchCheckCompleted = false
+    private var previousProcessCheckDate: Date?
+    private var lastAttempt: Date?
 
     public init(
         policy: UpdateReminderPolicy,
@@ -47,13 +52,18 @@ public final class UpdateCheckScheduler {
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
         }
+        if let activationObserver {
+            NotificationCenter.default.removeObserver(activationObserver)
+        }
     }
 
     public func start() {
         guard !started else { return }
         started = true
 
-        if policy.checkOnLaunch {
+        if policy.checkOnLaunch && !launchCheckCompleted {
+            launchCheckPending = true
+            previousProcessCheckDate = lastCheckDate()
             let delay = isLoginLaunch() ? policy.loginLaunchCheckDelay : policy.launchCheckDelay
             launchTask = Task { [weak self] in
                 await self?.runLaunchCheck(delay: delay)
@@ -72,9 +82,22 @@ public final class UpdateCheckScheduler {
             }
         }
 
-        let probeInterval = min(policy.scheduledCheckInterval, 3600)
-        periodicTask = Task { [weak self] in
-            await self?.runPeriodicLoop(probeInterval: probeInterval)
+        activationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.handleApplicationActivation() }
+        }
+
+        let interval = policy.scheduledCheckInterval
+        periodicTask = Task { [weak self, sleep] in
+            var delay = interval
+            while !Task.isCancelled {
+                await sleep(delay)
+                guard !Task.isCancelled, let scheduler = self, scheduler.started else { break }
+                delay = scheduler.probeAndDelayUntilNextCheck()
+            }
         }
     }
 
@@ -84,55 +107,111 @@ public final class UpdateCheckScheduler {
         launchTask = nil
         periodicTask?.cancel()
         periodicTask = nil
-        wakeTask?.cancel()
-        wakeTask = nil
+        catchUpTask?.cancel()
+        catchUpTask = nil
+        launchCheckPending = false
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
             self.wakeObserver = nil
+        }
+        if let activationObserver {
+            NotificationCenter.default.removeObserver(activationObserver)
+            self.activationObserver = nil
         }
     }
 
     /// Exposed internally for deterministic wake-handling tests.
     func handleSystemWake() {
-        guard started, policy.checkOnWake else { return }
-        wakeTask?.cancel()
-        wakeTask = Task { [weak self] in
-            guard let self else { return }
-            await self.sleep(self.policy.wakeCheckDelay)
-            guard !Task.isCancelled, self.started else { return }
-            self.triggerBackgroundCheckIfDue(minimumElapsed: self.policy.scheduledCheckInterval)
+        guard policy.checkOnWake else { return }
+        scheduleCatchUp(after: policy.wakeCheckDelay)
+    }
+
+    func handleApplicationActivation() {
+        scheduleCatchUp(after: 0)
+    }
+
+    /// If a due check was blocked by a native update session, recover when
+    /// Sparkle becomes idle instead of waiting for the next periodic probe.
+    func handleAvailabilityChange() {
+        guard started, canCheckNow() else { return }
+        if policy.checkOnLaunch, !launchCheckPending, !launchCheckCompleted,
+           finishLaunchCheckIfPossible() {
+            return
+        }
+        scheduleCatchUp(after: 0)
+    }
+
+    private func scheduleCatchUp(after delay: TimeInterval) {
+        let interval = policy.scheduledCheckInterval
+        guard started, !launchCheckPending, catchUpTask == nil,
+              isAutomaticChecksEnabled(), remainingTime(until: interval) <= 0 else { return }
+        catchUpTask = Task { [weak self, sleep] in
+            if delay > 0 { await sleep(delay) }
+            guard !Task.isCancelled, let self, self.started else { return }
+            self.catchUpTask = nil
+            _ = self.triggerBackgroundCheckIfDue(minimumElapsed: interval)
         }
     }
 
     @discardableResult
     func triggerBackgroundCheckIfDue(minimumElapsed: TimeInterval) -> Bool {
-        guard isAutomaticChecksEnabled(), canCheckNow() else {
-            return false
-        }
-        if let last = lastCheckDate() {
-            let elapsed = now().timeIntervalSince(last)
-            if elapsed < minimumElapsed {
-                return false
-            }
-        }
-        performBackgroundCheck()
+        guard !launchCheckPending, isAutomaticChecksEnabled(), canCheckNow(),
+              remainingTime(until: minimumElapsed) <= 0 else { return false }
+        performCheck()
         return true
     }
 
-    private func runLaunchCheck(delay: TimeInterval) async {
-        if delay > 0 {
-            await sleep(delay)
-        }
-        guard !Task.isCancelled, started else { return }
-        _ = triggerBackgroundCheckIfDue(minimumElapsed: policy.launchCheckThrottleInterval)
+    private func performCheck() {
+        // Some transports do not update the date until completion. Deduplicate
+        // activation/wake/periodic triggers even when that callback is delayed.
+        lastAttempt = now()
+        performBackgroundCheck()
     }
 
-    private func runPeriodicLoop(probeInterval: TimeInterval) async {
-        while !Task.isCancelled && started {
-            await sleep(probeInterval)
-            guard !Task.isCancelled, started else { break }
-            _ = triggerBackgroundCheckIfDue(minimumElapsed: policy.scheduledCheckInterval)
+    private func remainingTime(until minimumElapsed: TimeInterval) -> TimeInterval {
+        let current = now()
+        // A system clock correction must not suppress checks until a future date.
+        let latest = [lastCheckDate(), lastAttempt].compactMap { $0 }.filter { $0 <= current }.max()
+        guard let latest else { return 0 }
+        return max(0, minimumElapsed - current.timeIntervalSince(latest))
+    }
+
+    private func runLaunchCheck(delay: TimeInterval) async {
+        defer { if !Task.isCancelled { launchCheckPending = false } }
+        if delay > 0 { await sleep(delay) }
+        for step in 0...4 {
+            guard !Task.isCancelled, started else { return }
+            if finishLaunchCheckIfPossible() { return }
+            if step < 4 { await sleep(Double(1 << step)) }
         }
+        // No long-running retry timer: wait for Sparkle's readiness observation
+        // to finish the check when a slower native startup session clears.
+    }
+
+    private func finishLaunchCheckIfPossible() -> Bool {
+        guard isAutomaticChecksEnabled() else {
+            launchCheckCompleted = true
+            return true
+        }
+        // A changed date or local request since starting the scheduler counts as
+        // this launch's check, even if a native session is still finishing.
+        if lastAttempt != nil || (lastCheckDate().map { $0 != previousProcessCheckDate } ?? false) {
+            launchCheckCompleted = true
+            return true
+        }
+        guard canCheckNow() else { return false }
+        launchCheckCompleted = true
+        performCheck()
+        return true
+    }
+
+    private func probeAndDelayUntilNextCheck() -> TimeInterval {
+        let interval = policy.scheduledCheckInterval
+        if triggerBackgroundCheckIfDue(minimumElapsed: interval) { return interval }
+        let remaining = remainingTime(until: interval)
+        // An early timer wake should try again at the deadline, not wait a
+        // second full interval. Disabled/busy/no-date cases don't spin.
+        return remaining > 0 ? max(0.1, remaining) : interval
     }
 
     public static func defaultSleep(_ seconds: TimeInterval) async {
