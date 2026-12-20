@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Computes menu-bar-anchored popover/panel origins and maximum heights while
