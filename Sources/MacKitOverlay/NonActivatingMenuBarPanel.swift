@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 
 /// Shared defaults for non-activating floating panels so ordering in a menu-bar
@@ -138,3 +139,4 @@ open class NonActivatingMenuBarPanel: NSPanel {
         outsideClickMonitor.install()
     }
 }
+#endif

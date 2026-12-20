@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 
 /// 菜单栏应用的退出守卫：拦住系统顺手关掉；用户主动退出或更新安装进行中才放行。
@@ -19,3 +20,4 @@ public final class TerminationGuard {
         NSApp.terminate(nil)
     }
 }
+#endif

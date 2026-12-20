@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Foundation
 import MacKitCore
@@ -383,3 +384,4 @@ public final class StandardMenuBarAppHost {
         }
     }
 }
+#endif

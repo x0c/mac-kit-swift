@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 
 /// Verifies that an AppKit panel became visible after a presentation attempt.
@@ -52,3 +53,4 @@ public final class PanelVisibilityGuard {
         checkTask = nil
     }
 }
+#endif

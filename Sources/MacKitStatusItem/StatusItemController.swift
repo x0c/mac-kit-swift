@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import MacKitCore
 
@@ -373,3 +374,4 @@ private final class ExpandedInterfaceDelegateBridge: NSObject, @preconcurrency N
         onEnd()
     }
 }
+#endif

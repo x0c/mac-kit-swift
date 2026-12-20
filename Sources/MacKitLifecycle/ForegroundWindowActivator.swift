@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 
 /// Reliably activates the current app and brings a target window to the active Space
@@ -139,3 +140,4 @@ public final class ForegroundWindowActivator {
         }
     }
 }
+#endif

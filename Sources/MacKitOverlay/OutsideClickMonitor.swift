@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import MacKitCore
 
@@ -53,3 +54,4 @@ public final class OutsideClickMonitor {
         onOutsideClick()
     }
 }
+#endif

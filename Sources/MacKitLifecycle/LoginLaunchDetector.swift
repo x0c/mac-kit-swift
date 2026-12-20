@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 
 /// 判定本次进程启动是否由系统登录项拉起。
@@ -38,3 +39,4 @@ public enum LoginLaunchDetector {
         return propDataCode == launchedAsLoginItem
     }
 }
+#endif
