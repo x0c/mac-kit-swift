@@ -74,4 +74,4 @@ final class Sender {
 
 ## 许可证
 
-MIT
+MITNC-1.0

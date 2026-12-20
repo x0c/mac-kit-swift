@@ -74,4 +74,4 @@ Architecture and what must not go into this package: see the in-tree [AGENTS.md]
 
 ## License
 
-MIT
+MITNC-1.0
