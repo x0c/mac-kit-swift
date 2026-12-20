@@ -71,10 +71,20 @@ public final class StatusItemController: NSObject {
     private let menu = NSMenu()
     private var commands: [StatusItemCommand]
     private let onPrimaryAction: () -> Void
-    /// When `true` (default), clicking the status item in a `.regular` app suppresses
-    /// automatic app activation / main-window ordering so opening a nonactivating menu bar
-    /// panel or right-click menu does not drag the app's background main window to the front.
+    /// Optional dynamic command builder evaluated immediately before presenting the right-click menu.
+    public var commandsProvider: (() -> [StatusItemCommand])?
+    /// Optional callback invoked when macOS 27 ends an `NSStatusItemExpandedInterfaceSession`
+    /// (for example, clicking elsewhere on the menu bar or pressing Escape while the system tracks the session).
+    /// When `nil`, primary-click sessions are cancelled immediately after invoking `onPrimaryAction`
+    /// so toggle-based callers continue receiving every subsequent click.
+    public var onExpandedInterfaceDidEnd: (() -> Void)?
+    /// When `true` (default), clicking the status item suppresses automatic app activation and
+    /// main-window ordering (using `NSStatusItemExpandedInterfaceDelegate` on macOS 27+ and
+    /// `NSApp.preventWindowOrdering()` on macOS 14–26) so opening a nonactivating menu bar
+    /// panel or right-click menu does not drag a background main window to the front.
     public var preventsAppActivationOnClick: Bool
+    private var expandedInterfaceBridge: AnyObject?
+    private var isEndingExpandedInterfaceSession = false
     nonisolated(unsafe) private var mouseDownMonitor: Any?
 
     public var isIconVisible: Bool {
@@ -84,17 +94,17 @@ public final class StatusItemController: NSObject {
 
     public init(
         commands: [StatusItemCommand],
+        length: CGFloat = NSStatusItem.variableLength,
         preventsAppActivationOnClick: Bool = true,
         onPrimaryAction: @escaping () -> Void
     ) {
         self.commands = commands
         self.preventsAppActivationOnClick = preventsAppActivationOnClick
         self.onPrimaryAction = onPrimaryAction
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: length)
         super.init()
         rebuildMenu()
-        configureButton()
-        installMouseDownMonitor()
+        configureStatusItem()
     }
 
     deinit {
@@ -106,6 +116,16 @@ public final class StatusItemController: NSObject {
     public func setCommands(_ commands: [StatusItemCommand]) {
         self.commands = commands
         rebuildMenu()
+    }
+
+    /// Cancels the active macOS 27 expanded interface session, if any.
+    public func cancelExpandedInterfaceSession() {
+        if #available(macOS 27.0, *) {
+            guard isEndingExpandedInterfaceSession == false else { return }
+            isEndingExpandedInterfaceSession = true
+            defer { isEndingExpandedInterfaceSession = false }
+            statusItem.expandedInterfaceSession?.cancel()
+        }
     }
 
     public func menuSnapshot() -> StandardMenuSnapshot {
@@ -146,7 +166,30 @@ public final class StatusItemController: NSObject {
         return frame
     }
 
-    private func configureButton() {
+    private func configureStatusItem() {
+        if preventsAppActivationOnClick {
+            if #available(macOS 27.0, *) {
+                configureButtonAppearance()
+                installExpandedInterfaceDelegate()
+                return
+            }
+            configureButtonAction()
+            installMouseDownMonitor()
+        } else {
+            configureButtonAction()
+        }
+    }
+
+    private func configureButtonAppearance() {
+        guard let button = statusItem.button else { return }
+        button.imageScaling = .scaleProportionallyDown
+        button.imagePosition = .imageOnly
+        button.target = nil
+        button.action = nil
+        button.focusRingType = .none
+    }
+
+    private func configureButtonAction() {
         guard let button = statusItem.button else { return }
         button.imageScaling = .scaleProportionallyDown
         button.imagePosition = .imageOnly
@@ -154,6 +197,89 @@ public final class StatusItemController: NSObject {
         button.action = #selector(handleClick(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         button.focusRingType = .none
+    }
+
+    @available(macOS 27.0, *)
+    private func installExpandedInterfaceDelegate() {
+        let bridge = ExpandedInterfaceDelegateBridge(
+            onBegin: { [weak self] session in
+                self?.handleExpandedInterfaceSessionDidBegin(session)
+            },
+            onEnd: { [weak self] in
+                self?.handleExpandedInterfaceSessionDidEnd()
+            }
+        )
+        expandedInterfaceBridge = bridge
+        statusItem.expandedInterfaceDelegate = bridge
+    }
+
+    @available(macOS 27.0, *)
+    private func handleExpandedInterfaceSessionDidBegin(_ session: NSStatusItemExpandedInterfaceSession) {
+        if Self.isSecondaryClick(
+            eventType: NSApp.currentEvent?.type,
+            modifierFlags: NSEvent.modifierFlags,
+            pressedMouseButtons: NSEvent.pressedMouseButtons
+        ) {
+            cancelSessionSilently(session)
+            onExpandedInterfaceDidEnd?()
+            showPopupContextMenu()
+            return
+        }
+
+        if onExpandedInterfaceDidEnd == nil {
+            cancelSessionSilently(session)
+        }
+        onPrimaryAction()
+    }
+
+    @available(macOS 27.0, *)
+    private func cancelSessionSilently(_ session: NSStatusItemExpandedInterfaceSession) {
+        guard isEndingExpandedInterfaceSession == false else { return }
+        isEndingExpandedInterfaceSession = true
+        defer { isEndingExpandedInterfaceSession = false }
+        session.cancel()
+    }
+
+    private func handleExpandedInterfaceSessionDidEnd() {
+        guard isEndingExpandedInterfaceSession == false else { return }
+        isEndingExpandedInterfaceSession = true
+        defer { isEndingExpandedInterfaceSession = false }
+        onExpandedInterfaceDidEnd?()
+    }
+
+    internal static func isSecondaryClick(
+        eventType: NSEvent.EventType?,
+        modifierFlags: NSEvent.ModifierFlags,
+        pressedMouseButtons: Int
+    ) -> Bool {
+        if eventType == .rightMouseDown || eventType == .rightMouseUp {
+            return true
+        }
+        if (pressedMouseButtons & (1 << 1)) != 0 {
+            return true
+        }
+        if modifierFlags.contains(.control) {
+            return true
+        }
+        return false
+    }
+
+    private func refreshCommandsIfNeeded() {
+        if let commandsProvider {
+            commands = commandsProvider()
+        }
+        rebuildMenu()
+    }
+
+    private func showPopupContextMenu() {
+        refreshCommandsIfNeeded()
+        let origin: NSPoint
+        if let frame = buttonScreenFrame() {
+            origin = NSPoint(x: frame.minX, y: frame.minY - 2)
+        } else {
+            origin = NSEvent.mouseLocation
+        }
+        menu.popUp(positioning: nil, at: origin, in: nil)
     }
 
     private func rebuildMenu() {
@@ -201,7 +327,7 @@ public final class StatusItemController: NSObject {
             return
         }
         if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
-            rebuildMenu()
+            refreshCommandsIfNeeded()
             statusItem.menu = menu
             statusItem.button?.performClick(nil)
             statusItem.menu = nil
@@ -215,5 +341,35 @@ public final class StatusItemController: NSObject {
         let index = sender.tag
         guard commands.indices.contains(index), !commands[index].isSeparator else { return }
         commands[index].action()
+    }
+}
+
+@available(macOS 27.0, *)
+@MainActor
+private final class ExpandedInterfaceDelegateBridge: NSObject, @preconcurrency NSStatusItemExpandedInterfaceDelegate {
+    private let onBegin: (NSStatusItemExpandedInterfaceSession) -> Void
+    private let onEnd: () -> Void
+
+    init(
+        onBegin: @escaping (NSStatusItemExpandedInterfaceSession) -> Void,
+        onEnd: @escaping () -> Void
+    ) {
+        self.onBegin = onBegin
+        self.onEnd = onEnd
+        super.init()
+    }
+
+    func statusItem(
+        _ statusItem: NSStatusItem,
+        didBegin expandedInterfaceSession: NSStatusItemExpandedInterfaceSession
+    ) {
+        onBegin(expandedInterfaceSession)
+    }
+
+    func statusItemDidEndExpandedInterfaceSession(
+        _ statusItem: NSStatusItem,
+        animated: Bool
+    ) {
+        onEnd()
     }
 }

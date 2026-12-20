@@ -277,6 +277,7 @@ public final class UpdatePromptPanelController: UpdatePromptPresenting {
         created.level = .floating
         created.isFloatingPanel = true
         created.hidesOnDeactivate = false
+        created.canHide = false
         created.isReleasedWhenClosed = false
         created.isMovableByWindowBackground = false
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
