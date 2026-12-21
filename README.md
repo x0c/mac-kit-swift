@@ -2,6 +2,10 @@
 
 # MacKit
 
+<!-- no-claude-badge:start -->
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-dc2626.svg)](./LICENSE) [![Anthropic Claude: Prohibited](https://img.shields.io/badge/Anthropic_Claude-Prohibited-dc2626.svg)](./LICENSE)
+<!-- no-claude-badge:end -->
+
 Shared **behavior** building blocks for native macOS apps: launch at login (three real system states), menu bar lifecycle, hide-icon recovery policy, outside-click dismiss, clear glass hooks, and optional Sparkle checking.
 
 This is not a product UI kit. Product styling, buttons, and empty states stay in each app. `MacKitPermissions` includes an opt-in, localized permission guide; it does not open unless the host requests it. Every capability is a separate SwiftPM product — depend on only what you use. The library never inserts menu items, settings pages, or Dock entries.
