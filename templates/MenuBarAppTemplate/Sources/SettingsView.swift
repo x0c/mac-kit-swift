@@ -1,4 +1,5 @@
 import MacKitCore
+import MacKitLifecycle
 import SwiftUI
 
 struct SettingsView: View {
@@ -40,6 +41,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .nativeOverlayScrollers()
         }
         .formStyle(.grouped)
         .toggleStyle(.switch)
