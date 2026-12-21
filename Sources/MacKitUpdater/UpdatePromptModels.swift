@@ -1,6 +1,6 @@
 import Foundation
 
-/// Value snapshot displayed in the bottom-right floating update prompt.
+/// Value snapshot displayed in the bottom-right in-window update prompt.
 public struct UpdatePromptInfo: Sendable, Equatable {
     public let appDisplayName: String
     public let currentVersion: String?
@@ -28,7 +28,7 @@ public struct UpdatePromptInfo: Sendable, Equatable {
 
 /// How background-discovered updates are surfaced to the user.
 public enum UpdateReminderPresentation: Sendable, Equatable {
-    /// Non-activating bottom-right floating card on the primary display (recommended default).
+    /// Bottom-right card inside the eligible active app main window (recommended default).
     case floatingToast
     /// Legacy macOS UserNotifications banner only.
     case systemNotification
@@ -74,7 +74,7 @@ public struct UpdateReminderPolicy: Sendable, Equatable {
         self.deferDuringFullScreen = deferDuringFullScreen
     }
 
-    /// Standard proactive floating update toast + 30-minute async check cadence.
+    /// Standard proactive in-window update card + 30-minute async check cadence.
     public static func floatingToast(
         checkOnLaunch: Bool = true,
         scheduledCheckInterval: TimeInterval = 30 * 60,

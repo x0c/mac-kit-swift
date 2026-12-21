@@ -22,7 +22,7 @@ public final class UpdateAvailabilityState {
     }
 }
 
-/// 兼容旧接入方的提醒呈现模式；自 v0.8.0 起两种模式均默认升级为右下角非激活浮窗提醒。
+/// 兼容旧接入方的提醒呈现模式；自 v0.8.0 起两种模式均默认升级为主窗口内右下角更新提醒。
 public enum GentleUpdatePresentationMode: Sendable, Equatable {
     /// 纯菜单栏应用（`LSUIElement = true`）
     case menuBarOnly
@@ -103,7 +103,7 @@ final class SystemUpdateNotificationDriver: UpdateNotificationDriver {
 ///
 /// 在后台定时检查发现新版本时：
 /// 1. 写入 `UpdateAvailabilityState.availableVersion`，供菜单栏与设置页切换为「安装更新」入口；
-/// 2. 默认在主屏右下角弹出非激活浮动提醒卡片（或按策略发系统通知），不抢焦点；
+/// 2. 默认在应用合格主窗口内右下角显示更新卡片（或按策略发系统通知），不抢焦点；
 /// 3. 用户点击「立即更新」后唤起 Sparkle 标准详情与安装流；点击「稍后」/关闭则对同 build 冷却 24 小时但保留菜单/设置入口；
 /// 4. 会话结束或用户已聚焦 Sparkle 窗口时自动清理浮窗与待更新状态。
 @MainActor
@@ -232,7 +232,7 @@ public final class GentleUpdateReminderCoordinator: NSObject, @preconcurrency SP
     ) -> Bool {
         switch policy.presentation {
         case .floatingToast, .silentStateOnly:
-            // Background scheduled checks always use our calm bottom-right floating prompt
+            // Background scheduled checks always use our calm bottom-right in-window prompt
             // (or silent state) instead of popping Sparkle's large dialog over the user's work.
             return false
         case .systemNotification:

@@ -52,7 +52,7 @@ private final class SimpleInstallLifecycleDelegate: NSObject, SPUUpdaterDelegate
 ///
 /// v0.8.0 起默认启用统一主动更新策略：
 /// - 每次启动异步探测 + 30 分钟后台定检 + 唤醒/切回时仅在已到期才补检；
-/// - 后台发现新版本时在主屏右下角弹出非激活浮动卡片，同时维护可观察 `availability` 与 KVO 桥接设置属性；
+/// - 后台发现新版本时在应用合格主窗口内右下角显示更新卡片，同时维护可观察 `availability` 与 KVO 桥接设置属性；
 /// - 用户点击「立即更新」后激活应用并拉起 Sparkle 标准详情与安装流。
 @MainActor
 @Observable
@@ -77,7 +77,7 @@ public final class SparkleUpdateChecker: NSObject {
     @ObservationIgnored private var scheduler: UpdateCheckScheduler?
     @ObservationIgnored private var kvoObservations: [NSKeyValueObservation] = []
 
-    /// Primary initializer using the unified `UpdateReminderPolicy` (default: bottom-right floating toast + async checks).
+    /// Primary initializer using the unified `UpdateReminderPolicy` (default: bottom-right in-window prompt + async checks).
     public init(
         startingUpdater: Bool = true,
         updaterDelegate: (any SPUUpdaterDelegate)? = nil,

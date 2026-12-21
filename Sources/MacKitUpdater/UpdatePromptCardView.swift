@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Modern macOS 26 Tahoe Liquid Glass floating update card rendered at the bottom-right of the primary display.
-/// Uses true desktop-sampling Liquid Glass on macOS 26+ (with Reduce Transparency solid fallback and
-/// behind-window vibrancy on macOS 14–15), concentric capsule actions, and an editorial two-column layout.
+/// Modern macOS 26 Tahoe Liquid Glass update card rendered at the bottom-right inside the
+/// eligible app main window. Uses Liquid Glass on macOS 26+ (with Reduce Transparency solid
+/// fallback and behind-window vibrancy on macOS 14–15), concentric capsule actions, and an editorial two-column layout.
 public struct UpdatePromptCardView: View {
     public static let cardWidth: CGFloat = 348
     public static let cornerRadius: CGFloat = 22
@@ -157,8 +157,8 @@ private struct UpdateCardSurfaceModifier<S: InsettableShape>: ViewModifier {
                     return .identity
                 }
                 if colorScheme == .light {
-                    // Keep Light-mode floating glass luminous and high-contrast even over dark wallpapers
-                    // or in non-key panels without sacrificing real Liquid Glass refraction.
+                    // Keep Light-mode glass luminous and high-contrast even over dark window content
+                    // without sacrificing real Liquid Glass refraction.
                     return .regular.tint(Color.white.opacity(0.62))
                 }
                 return .regular.tint(Color(white: 0.10).opacity(0.32))
@@ -265,7 +265,7 @@ private struct UpdateGhostCapsuleButtonStyle: ButtonStyle {
     }
 }
 
-/// Concentric prominent capsule CTA that preserves crisp accent hierarchy inside non-key floating panels.
+/// Concentric prominent capsule CTA that preserves crisp accent hierarchy inside the app main window.
 private struct UpdateProminentCapsuleButtonStyle: ButtonStyle {
     @State private var isHovered = false
 

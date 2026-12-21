@@ -6,7 +6,8 @@ public extension Notification.Name {
     static let macKitUpdateToastSlotsChanged = Notification.Name("com.mackit.updater.toastSlotsChanged")
 }
 
-/// Pure geometry helper anchoring update prompts to the primary display's bottom-right visible area.
+/// Legacy primary-display placement helper retained for source compatibility; the default
+/// in-window update prompt no longer uses screen coordinates.
 public enum UpdateToastPlacement {
     public static let edgeInset: CGFloat = 16
     public static let stackSpacing: CGFloat = 10
@@ -40,8 +41,9 @@ public enum UpdateToastSlotAcquisition: Sendable, Equatable {
     case deferred
 }
 
-/// Cross-process slot registry preventing overlapping bottom-right update cards when multiple MacKit apps
-/// detect updates simultaneously. Stores state under `~/.config/mackit-updater/toast-slots.json`
+/// Legacy cross-process desktop slot registry retained for source compatibility. The default
+/// in-window update prompt is scoped to one app window and no longer acquires desktop slots.
+/// Stores state under `~/.config/mackit-updater/toast-slots.json`
 /// (or `$XDG_CONFIG_HOME/mackit-updater/toast-slots.json`).
 public final class UpdateToastSlotRegistry: @unchecked Sendable {
     public struct Entry: Codable, Sendable, Equatable {
