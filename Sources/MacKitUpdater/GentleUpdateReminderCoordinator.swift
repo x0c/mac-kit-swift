@@ -272,6 +272,32 @@ public final class GentleUpdateReminderCoordinator: NSObject, @preconcurrency SP
         clearReminder()
     }
 
+    /// Surfaces an automatically downloaded update that Sparkle prepared silently via
+    /// `SPUAutomaticUpdateDriver` (which skips `SPUStandardUserDriverDelegate`).
+    public func handleAutomaticUpdateReadyToInstall(_ update: SUAppcastItem) {
+        let summary = UpdatePromptSummaryExtractor.extract(from: update.itemDescription)
+        processAutomaticUpdateReadyToInstall(
+            displayVersion: update.displayVersionString,
+            buildVersion: update.versionString,
+            summary: summary
+        )
+    }
+
+    func processAutomaticUpdateReadyToInstall(
+        displayVersion: String,
+        buildVersion: String? = nil,
+        summary: String? = nil
+    ) {
+        processShowingUpdate(
+            false,
+            displayVersion: displayVersion,
+            buildVersion: buildVersion,
+            summary: summary,
+            userInitiated: false,
+            isDownloadedReadyToInstall: true
+        )
+    }
+
     func processShowingUpdate(
         _ handleShowingUpdate: Bool,
         displayVersion: String,

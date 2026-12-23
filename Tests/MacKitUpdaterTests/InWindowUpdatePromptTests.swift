@@ -743,4 +743,55 @@ final class InWindowUpdatePromptTests: XCTestCase {
         XCTAssertTrue(controller.isVisible)
         assertBottomTrailing(window)
     }
+
+    func testAutomaticUpdateReadyMountsDownloadedCardInEligibleWindowWithoutNewWindow() {
+        let window = makeWindow()
+        defer { window.close() }
+        let state = TestEligibilityState()
+        state.windows = [window]
+        let controller = makeController(state: state)
+        defer { controller.dismiss(animated: false) }
+        let suiteName = "MacKitInWindowAutoReadyTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let snoozeStore = UpdateSnoozeStore(defaults: defaults)
+        let availability = UpdateAvailabilityState()
+
+        var activateCount = 0
+        let coordinator = GentleUpdateReminderCoordinator(
+            policy: .floatingToast(deferDuringFullScreen: false),
+            availability: availability,
+            notificationIdentifier: "test.inwindow.auto.ready",
+            appDisplayName: "Corral",
+            currentVersion: "1.1.3",
+            notificationDriver: TestNotificationDriver(),
+            promptPresenter: controller,
+            snoozeStore: snoozeStore,
+            isAppActive: { true },
+            isChinesePreferred: { true }
+        )
+        coordinator.onActivateUpdate = { activateCount += 1 }
+
+        let beforeWindows = Set((NSApp?.windows ?? []).map(ObjectIdentifier.init))
+        coordinator.processAutomaticUpdateReadyToInstall(
+            displayVersion: "1.1.4",
+            buildVersion: "244",
+            summary: "Auto-downloaded update ready."
+        )
+        let afterWindows = Set((NSApp?.windows ?? []).map(ObjectIdentifier.init))
+        XCTAssertEqual(beforeWindows, afterWindows)
+        XCTAssertTrue(controller.isVisible)
+        assertBottomTrailing(window)
+        guard let mounted = hostingView(in: window)?.rootView else {
+            return XCTFail("Expected mounted UpdatePromptCardView")
+        }
+        XCTAssertEqual(mounted.info.isDownloadedReadyToInstall, true)
+        XCTAssertEqual(mounted.info.targetDisplayVersion, "1.1.4")
+        XCTAssertEqual(availability.availableVersion, "1.1.4")
+
+        mounted.onUpdate()
+        XCTAssertEqual(activateCount, 1)
+        XCTAssertFalse(controller.isVisible)
+        XCTAssertFalse(coordinator.isAwaitingUserAttention)
+    }
 }

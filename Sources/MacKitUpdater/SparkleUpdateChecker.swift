@@ -4,27 +4,126 @@ import MacKitCore
 import Observation
 import Sparkle
 
-/// Internal delegate proxy used when the host supplies `onWillInstallUpdate` without a custom `SPUUpdaterDelegate`.
-@MainActor
-private final class SimpleInstallLifecycleDelegate: NSObject, SPUUpdaterDelegate {
-    var onWillInstallUpdate: (@MainActor () -> Void)?
-    var mirror: SparkleMirrorCycle?
+private final class WeakUpdaterDelegateBox: @unchecked Sendable {
+    weak var value: (any SPUUpdaterDelegate)?
 
-    func feedURLString(for updater: SPUUpdater) -> String? { mirror?.feed }
+    init(_ value: (any SPUUpdaterDelegate)?) {
+        self.value = value
+    }
+}
+
+/// Internal forwarding delegate proxy so built-in mirror fallback, install lifecycle,
+/// and silent automatic-download ready reminders stay active even when the host supplies
+/// its own `SPUUpdaterDelegate`.
+@MainActor
+final class SparkleUpdaterDelegateProxy: NSObject, SPUUpdaterDelegate {
+    private let externalDelegateBox: WeakUpdaterDelegateBox
+    var onWillInstallUpdate: (@MainActor () -> Void)?
+    var onAutomaticUpdateReadyToInstall: (@MainActor (SUAppcastItem) -> Void)?
+    var mirror: SparkleMirrorCycle?
+    private(set) var pendingSilentInstallItem: SUAppcastItem?
+
+    private var externalDelegate: (any SPUUpdaterDelegate)? {
+        externalDelegateBox.value
+    }
+
+    init(externalDelegate: (any SPUUpdaterDelegate)?) {
+        self.externalDelegateBox = WeakUpdaterDelegateBox(externalDelegate)
+        super.init()
+    }
+
+    nonisolated override func responds(to aSelector: Selector!) -> Bool {
+        if super.responds(to: aSelector) {
+            return true
+        }
+        return externalDelegateBox.value?.responds(to: aSelector) == true
+    }
+
+    nonisolated override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        if let external = externalDelegateBox.value, external.responds(to: aSelector) {
+            return external
+        }
+        return super.forwardingTarget(for: aSelector)
+    }
+
+    func feedURLString(for updater: SPUUpdater) -> String? {
+        if let external = externalDelegate,
+           external.responds(to: #selector(SPUUpdaterDelegate.feedURLString(for:))) {
+            return external.feedURLString?(for: updater)
+        }
+        return mirror?.feed
+    }
 
     func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) {
         mirror?.didLoadAppcast()
+        externalDelegate?.updater?(updater, didFinishLoading: appcast)
     }
 
     func updater(_ updater: SPUUpdater, shouldProceedWithUpdate updateItem: SUAppcastItem, updateCheck: SPUUpdateCheck) throws {
         try mirror?.validate(updateItem)
+        guard let external = externalDelegate else { return }
+        let selector = #selector(SPUUpdaterDelegate.updater(_:shouldProceedWithUpdate:updateCheck:))
+        guard external.responds(to: selector),
+              let obj = external as? NSObject,
+              let imp = obj.method(for: selector)
+        else { return }
+        // Avoid Swift 6.4.4 IRGen crash on optional-chaining an Obj-C NSError** protocol method.
+        typealias ShouldProceedIMP = @convention(c) (
+            AnyObject,
+            Selector,
+            SPUUpdater,
+            SUAppcastItem,
+            SPUUpdateCheck,
+            AutoreleasingUnsafeMutablePointer<NSError?>?
+        ) -> ObjCBool
+        let call = unsafeBitCast(imp, to: ShouldProceedIMP.self)
+        var outError: NSError?
+        let proceed = call(obj, selector, updater, updateItem, updateCheck, &outError)
+        if !proceed.boolValue {
+            throw outError ?? NSError(
+                domain: SUSparkleErrorDomain,
+                code: 0,
+                userInfo: [NSLocalizedDescriptionKey: "Update prevented by updater delegate."]
+            )
+        }
     }
 
     func updater(_ updater: SPUUpdater, failedToDownloadUpdate item: SUAppcastItem, error: Error) {
         mirror?.failedDownload(item, error: error)
+        externalDelegate?.updater?(updater, failedToDownloadUpdate: item, error: error)
+    }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        handleAbort(error: error)
+        externalDelegate?.updater?(updater, didAbortWithError: error)
+    }
+
+    func updater(
+        _ updater: SPUUpdater,
+        willInstallUpdateOnQuit item: SUAppcastItem,
+        immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
+    ) -> Bool {
+        let externalHandled: Bool
+        if let external = externalDelegate,
+           external.responds(to: #selector(SPUUpdaterDelegate.updater(_:willInstallUpdateOnQuit:immediateInstallationBlock:))) {
+            externalHandled = external.updater?(
+                updater,
+                willInstallUpdateOnQuit: item,
+                immediateInstallationBlock: immediateInstallHandler
+            ) == true
+        } else {
+            externalHandled = false
+        }
+        return handleWillInstallUpdateOnQuit(item, externalHandled: externalHandled)
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        let readyItem = takePendingSilentInstallItem()
+        externalDelegate?.updater?(updater, didFinishUpdateCycleFor: updateCheck, error: error)
+        if error == nil, let readyItem {
+            onAutomaticUpdateReadyToInstall?(readyItem)
+            return
+        }
         guard let mirror, let retry = mirror.finish(error: error), updateCheck != .updateInformation,
               updater.canCheckForUpdates, !updater.sessionInProgress else { return }
         if updateCheck == .updatesInBackground {
@@ -41,10 +140,40 @@ private final class SimpleInstallLifecycleDelegate: NSObject, SPUUpdaterDelegate
 
     func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
         onWillInstallUpdate?()
+        externalDelegate?.updater?(updater, willInstallUpdate: item)
     }
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
         onWillInstallUpdate?()
+        externalDelegate?.updaterWillRelaunchApplication?(updater)
+    }
+
+    // Internal pure state helpers so unit tests can verify proxy lifecycle without a live SPUUpdater.
+    func handleWillInstallUpdateOnQuit(_ item: SUAppcastItem, externalHandled: Bool) -> Bool {
+        if externalHandled {
+            pendingSilentInstallItem = nil
+            return true
+        }
+        pendingSilentInstallItem = item
+        return false
+    }
+
+    func handleAbort(error: Error) {
+        _ = error
+        pendingSilentInstallItem = nil
+    }
+
+    func takePendingSilentInstallItem() -> SUAppcastItem? {
+        defer { pendingSilentInstallItem = nil }
+        return pendingSilentInstallItem
+    }
+
+    func completeUpdateCycleForTesting(updateCheck: SPUUpdateCheck, error: Error?) {
+        let readyItem = takePendingSilentInstallItem()
+        if error == nil, let readyItem {
+            onAutomaticUpdateReadyToInstall?(readyItem)
+        }
+        _ = updateCheck
     }
 }
 
@@ -73,7 +202,7 @@ public final class SparkleUpdateChecker: NSObject {
     }
 
     @ObservationIgnored private let controller: SPUStandardUpdaterController?
-    @ObservationIgnored private let installDelegate: SimpleInstallLifecycleDelegate?
+    @ObservationIgnored private let installDelegate: SparkleUpdaterDelegateProxy?
     @ObservationIgnored private var scheduler: UpdateCheckScheduler?
     @ObservationIgnored private var kvoObservations: [NSKeyValueObservation] = []
 
@@ -113,29 +242,24 @@ public final class SparkleUpdateChecker: NSObject {
             resolvedUserDriverDelegate = nil
         }
 
-        let internalDelegate: SimpleInstallLifecycleDelegate?
-        let resolvedUpdaterDelegate: (any SPUUpdaterDelegate)?
-        if let updaterDelegate {
-            internalDelegate = nil
-            resolvedUpdaterDelegate = updaterDelegate
-        } else {
-            let delegate = SimpleInstallLifecycleDelegate()
-            delegate.onWillInstallUpdate = onWillInstallUpdate
-            if let configuration = SparkleMirrorConfiguration(
-                info: Bundle.main.infoDictionary ?? [:],
-                bundleIdentifier: Bundle.main.bundleIdentifier
-            ) {
-                delegate.mirror = SparkleMirrorCycle(configuration: configuration)
-            }
-            internalDelegate = delegate
-            resolvedUpdaterDelegate = delegate
+        let proxy = SparkleUpdaterDelegateProxy(externalDelegate: updaterDelegate)
+        proxy.onWillInstallUpdate = onWillInstallUpdate
+        let externalProvidesFeedURL = updaterDelegate?.responds(
+            to: #selector(SPUUpdaterDelegate.feedURLString(for:))
+        ) == true
+        if !externalProvidesFeedURL,
+           let configuration = SparkleMirrorConfiguration(
+               info: Bundle.main.infoDictionary ?? [:],
+               bundleIdentifier: Bundle.main.bundleIdentifier
+           ) {
+            proxy.mirror = SparkleMirrorCycle(configuration: configuration)
         }
 
         self.gentleReminder = coordinator
-        self.installDelegate = internalDelegate
+        self.installDelegate = proxy
         self.controller = SPUStandardUpdaterController(
             startingUpdater: startingUpdater,
-            updaterDelegate: resolvedUpdaterDelegate,
+            updaterDelegate: proxy,
             userDriverDelegate: resolvedUserDriverDelegate
         )
         super.init()
@@ -175,6 +299,13 @@ public final class SparkleUpdateChecker: NSObject {
     ) {
         coordinator?.onActivateUpdate = { [weak self] in
             self?.activateAndCheckForUpdates()
+        }
+        if let coordinator {
+            installDelegate?.onAutomaticUpdateReadyToInstall = { [weak coordinator] item in
+                coordinator?.handleAutomaticUpdateReadyToInstall(item)
+            }
+        } else {
+            installDelegate?.onAutomaticUpdateReadyToInstall = nil
         }
 
         guard let controller else { return }

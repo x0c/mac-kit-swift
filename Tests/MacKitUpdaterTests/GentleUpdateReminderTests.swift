@@ -291,4 +291,160 @@ final class GentleUpdateReminderTests: XCTestCase {
         driver.postUpdateNotification(identifier: "test.unbundled.update", title: "Title", body: "Body")
         driver.removeDeliveredNotification(identifier: "test.unbundled.update")
     }
+
+    func testAutomaticUpdateReadyPresentsRestartCardAndRespectsSnooze() {
+        let driver = FakeUpdateNotificationDriver()
+        let presenter = FakeUpdatePromptPresenter()
+        let availability = UpdateAvailabilityState()
+        let (snoozeStore, defaults, suiteName) = makeIsolatedSnoozeStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var clock = Date(timeIntervalSince1970: 1_700_000_000)
+        var activateCount = 0
+
+        let coordinator = GentleUpdateReminderCoordinator(
+            policy: .floatingToast(snoozeDuration: 24 * 3600),
+            availability: availability,
+            notificationIdentifier: "test.auto.ready",
+            appDisplayName: "Corral",
+            currentVersion: "1.1.3",
+            notificationDriver: driver,
+            promptPresenter: presenter,
+            snoozeStore: snoozeStore,
+            isAppActive: { true },
+            now: { clock },
+            isChinesePreferred: { true }
+        )
+        coordinator.onActivateUpdate = { activateCount += 1 }
+
+        coordinator.processAutomaticUpdateReadyToInstall(
+            displayVersion: "1.1.4",
+            buildVersion: "244",
+            summary: "Auto-collapsed completed turn steps."
+        )
+
+        XCTAssertTrue(coordinator.isAwaitingUserAttention)
+        XCTAssertEqual(availability.availableVersion, "1.1.4")
+        XCTAssertEqual(presenter.presentedInfos.count, 1)
+        XCTAssertEqual(presenter.presentedInfos.last?.isDownloadedReadyToInstall, true)
+        XCTAssertEqual(presenter.presentedInfos.last?.targetBuildVersion, "244")
+
+        // User clicks Later -> snoozed for 24h, availability kept for Settings/menu.
+        presenter.simulateLaterClick()
+        XCTAssertFalse(presenter.isVisible)
+        XCTAssertEqual(availability.availableVersion, "1.1.4")
+
+        // A subsequent 30-min resumeInstallingUpdate callback for the same build stays snoozed.
+        clock = clock.addingTimeInterval(30 * 60)
+        coordinator.processShowingUpdate(
+            false,
+            displayVersion: "1.1.4",
+            buildVersion: "244",
+            summary: "Auto-collapsed completed turn steps.",
+            userInitiated: false,
+            isDownloadedReadyToInstall: true
+        )
+        XCTAssertEqual(presenter.presentedInfos.count, 1)
+
+        // Newer build breaks the snooze immediately and clicking Restart clears attention and activates Sparkle.
+        coordinator.processAutomaticUpdateReadyToInstall(
+            displayVersion: "1.1.5",
+            buildVersion: "245",
+            summary: "Next build."
+        )
+        XCTAssertEqual(presenter.presentedInfos.count, 2)
+        XCTAssertEqual(presenter.presentedInfos.last?.isDownloadedReadyToInstall, true)
+
+        presenter.simulateUpdateClick()
+        XCTAssertEqual(activateCount, 1)
+        XCTAssertFalse(coordinator.isAwaitingUserAttention)
+        XCTAssertFalse(snoozeStore.shouldSuppressPrompt(forBuildVersion: "245", now: clock))
+    }
+
+    func testDelegateProxyDefersSilentReadyUntilCycleCompletionAndForwardsExternalDelegate() {
+        final class CustomUpdaterDelegate: NSObject, SPUUpdaterDelegate {
+            var didFinishCount = 0
+            var willInstallOnQuitCalled = false
+            var handleOnQuit = false
+
+            func updater(
+                _ updater: SPUUpdater,
+                willInstallUpdateOnQuit item: SUAppcastItem,
+                immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
+            ) -> Bool {
+                willInstallOnQuitCalled = true
+                return handleOnQuit
+            }
+
+            func updater(
+                _ updater: SPUUpdater,
+                didFinishUpdateCycleFor updateCheck: SPUUpdateCheck,
+                error: (any Error)?
+            ) {
+                didFinishCount += 1
+            }
+
+            @objc func customExternalProbeSelector() {}
+        }
+
+        let external = CustomUpdaterDelegate()
+        let proxy = SparkleUpdaterDelegateProxy(externalDelegate: external)
+        var readyItems: [SUAppcastItem] = []
+        proxy.onAutomaticUpdateReadyToInstall = { readyItems.append($0) }
+
+        // Unrelated selectors on externalDelegate remain visible through responds(to:)/forwardingTarget(for:).
+        let probeSelector = #selector(CustomUpdaterDelegate.customExternalProbeSelector)
+        XCTAssertTrue(proxy.responds(to: probeSelector))
+        XCTAssertTrue(proxy.forwardingTarget(for: probeSelector) as AnyObject? === external)
+
+        // When external does not take over install-on-quit, proxy returns false and defers callback.
+        let item = SUAppcastItem.empty()
+        XCTAssertFalse(proxy.handleWillInstallUpdateOnQuit(item, externalHandled: false))
+        XCTAssertTrue(readyItems.isEmpty)
+        XCTAssertNotNil(proxy.pendingSilentInstallItem)
+
+        proxy.completeUpdateCycleForTesting(updateCheck: .updatesInBackground, error: nil)
+        XCTAssertEqual(readyItems.count, 1)
+        XCTAssertNil(proxy.pendingSilentInstallItem)
+
+        // If external delegate returns true, proxy does not fire onAutomaticUpdateReadyToInstall.
+        XCTAssertTrue(proxy.handleWillInstallUpdateOnQuit(item, externalHandled: true))
+        XCTAssertNil(proxy.pendingSilentInstallItem)
+        proxy.completeUpdateCycleForTesting(updateCheck: .updatesInBackground, error: nil)
+        XCTAssertEqual(readyItems.count, 1)
+
+        // Abort clears pending silent item.
+        XCTAssertFalse(proxy.handleWillInstallUpdateOnQuit(item, externalHandled: false))
+        proxy.handleAbort(error: NSError(domain: "test", code: 1))
+        XCTAssertNil(proxy.pendingSilentInstallItem)
+        proxy.completeUpdateCycleForTesting(updateCheck: .updatesInBackground, error: nil)
+        XCTAssertEqual(readyItems.count, 1)
+
+        // Non-nil error on cycle finish clears pending item and suppresses ready callback.
+        XCTAssertFalse(proxy.handleWillInstallUpdateOnQuit(item, externalHandled: false))
+        proxy.completeUpdateCycleForTesting(updateCheck: .updatesInBackground, error: NSError(domain: "test", code: 2))
+        XCTAssertNil(proxy.pendingSilentInstallItem)
+        XCTAssertEqual(readyItems.count, 1)
+
+        // Direct external delegate forwarding works when invoked with an SPUUpdater instance.
+        let bundle = Bundle.main
+        let updater = SPUUpdater(
+            hostBundle: bundle,
+            applicationBundle: bundle,
+            userDriver: SPUStandardUserDriver(hostBundle: bundle, delegate: nil),
+            delegate: proxy
+        )
+        XCTAssertFalse(proxy.updater(updater, willInstallUpdateOnQuit: item, immediateInstallationBlock: {}))
+        XCTAssertTrue(external.willInstallOnQuitCalled)
+        XCTAssertTrue(readyItems.count == 1)
+        proxy.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
+        XCTAssertEqual(external.didFinishCount, 1)
+        XCTAssertEqual(readyItems.count, 2)
+
+        external.handleOnQuit = true
+        XCTAssertTrue(proxy.updater(updater, willInstallUpdateOnQuit: item, immediateInstallationBlock: {}))
+        proxy.updater(updater, didFinishUpdateCycleFor: .updatesInBackground, error: nil)
+        XCTAssertEqual(external.didFinishCount, 2)
+        XCTAssertEqual(readyItems.count, 2)
+    }
 }

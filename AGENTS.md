@@ -30,6 +30,7 @@ Shared engineering standards: [Go](~/Codes/_standards/go.md) · [existing Java m
 - [docs/WEB_UI_KIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/WEB_UI_KIT_ARCHITECTURE.md)：新增、评审或迁移后台/控制台 Web UI 到共享设计系统（GitHub Release 公开分发 `@x0c/ui` / `@x0c/tokens` 与 Forgejo 私有 `@caozc/brand` 及运行时 `theme.css`）前必读。
 - [docs/BILLING_PLATFORM_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/BILLING_PLATFORM_ARCHITECTURE.md)：多应用内购、账本、权益引擎（`BillingCenter`）与跨 Apple 客户端 SDK（`billing-kit-swift`）架构设计。
 - [docs/SWIFT_AGENTKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_AGENTKIT_ARCHITECTURE.md)：新增、评审或迁移与 `go-agentloop` 对齐的跨 Apple 平台流式 Agent Loop SDK 与开放 SwiftUI 对话壳层（`agent-kit-swift`）前必读。
+- [docs/AGENTLOOP_TOOLSET_DESIGN_GUIDE.md](~/Codes/SharedPlatform/docs/AGENTLOOP_TOOLSET_DESIGN_GUIDE.md)：接入 go-agentloop / agent-kit-swift 设计业务工具集前必读；最小权限、极简正交收敛、只读探索+结构化提案与模型易用性规范。
 - [docs/SWIFT_STREAM_MARKDOWN_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_STREAM_MARKDOWN_ARCHITECTURE.md)：新增、评审或迁移零依赖流式 Markdown 解析与 TextKit 1 渲染包（`stream-markdown-swift`）前必读；与商业编辑引擎 `markdown-kit-swift` 形成两档唯二真源。
 - [docs/SWIFT_APPLE_UI_KIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_APPLE_UI_KIT_ARCHITECTURE.md)：Apple 开放式 SwiftUI 主题令牌与复合 UI 壳层（`apple-ui-kit-swift`，含 `AppleUITheme` + `AppleUIChrome`）架构边界；新增或迁移跨应用设置页/Paywall/反馈壳层前必读。
 - [docs/SWIFT_CLIENTKIT_ARCHITECTURE.md](~/Codes/SharedPlatform/docs/SWIFT_CLIENTKIT_ARCHITECTURE.md)：新增、评审或迁移 Apple 客户端登录、Bearer 请求、单飞刷新、网络状态、离线写队列基础设施前必读。
